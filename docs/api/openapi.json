@@ -1,0 +1,409 @@
+{
+  "components": {
+    "schemas": {
+      "Body_ground_endpoint_api_v1_ground_post": {
+        "properties": {
+          "confidence_threshold": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence Threshold"
+          },
+          "image": {
+            "contentMediaType": "application/octet-stream",
+            "description": "CXR: JPG/PNG ≤ 10 MB atau DICOM ≤ 25 MB",
+            "format": "binary",
+            "title": "Image",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "Kueri Bahasa Indonesia, 3–200 karakter",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "return_attention": {
+            "default": true,
+            "title": "Return Attention",
+            "type": "boolean"
+          },
+          "return_image": {
+            "default": false,
+            "title": "Return Image",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "image",
+          "prompt"
+        ],
+        "title": "Body_ground_endpoint_api_v1_ground_post",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "status": {
+            "const": "error",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "error_code",
+          "message",
+          "request_id"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "GroundResponse": {
+        "properties": {
+          "attention_map": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attention Map"
+          },
+          "bbox_normalized": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Bbox Normalized",
+            "type": "array"
+          },
+          "bbox_pixels": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Bbox Pixels",
+            "type": "array"
+          },
+          "class_id": {
+            "title": "Class Id",
+            "type": "integer"
+          },
+          "class_name": {
+            "title": "Class Name",
+            "type": "string"
+          },
+          "confidence_score": {
+            "title": "Confidence Score",
+            "type": "number"
+          },
+          "finding_detected": {
+            "title": "Finding Detected",
+            "type": "boolean"
+          },
+          "grounded_image_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grounded Image Base64"
+          },
+          "image_size": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Image Size",
+            "type": "array"
+          },
+          "inference_time_ms": {
+            "title": "Inference Time Ms",
+            "type": "integer"
+          },
+          "input_format": {
+            "enum": [
+              "png",
+              "jpeg",
+              "dicom"
+            ],
+            "title": "Input Format",
+            "type": "string"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "prob_no_finding": {
+            "title": "Prob No Finding",
+            "type": "number"
+          },
+          "prompt_original_id": {
+            "title": "Prompt Original Id",
+            "type": "string"
+          },
+          "prompt_translated_en": {
+            "title": "Prompt Translated En",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "retention_policy": {
+            "const": "zero_retention_purged",
+            "title": "Retention Policy",
+            "type": "string"
+          },
+          "status": {
+            "const": "success",
+            "title": "Status",
+            "type": "string"
+          },
+          "threshold_used": {
+            "title": "Threshold Used",
+            "type": "number"
+          },
+          "warnings": {
+            "items": {
+              "const": "QUERY_OUT_OF_VOCAB",
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "request_id",
+          "model_version",
+          "prompt_original_id",
+          "prompt_translated_en",
+          "finding_detected",
+          "confidence_score",
+          "threshold_used",
+          "class_id",
+          "class_name",
+          "prob_no_finding",
+          "bbox_normalized",
+          "bbox_pixels",
+          "image_size",
+          "input_format",
+          "attention_map",
+          "grounded_image_base64",
+          "warnings",
+          "inference_time_ms",
+          "retention_policy"
+        ],
+        "title": "GroundResponse",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "properties": {
+          "cuda_available": {
+            "title": "Cuda Available",
+            "type": "boolean"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          },
+          "warm": {
+            "title": "Warm",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "cuda_available",
+          "model_version",
+          "warm"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "description": "Supabase access token (JWT)",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "ThoraxGround Inference API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/ground": {
+      "post": {
+        "operationId": "ground_endpoint_api_v1_ground_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_ground_endpoint_api_v1_ground_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroundResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ground Endpoint"
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    }
+  }
+}

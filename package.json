@@ -1,0 +1,11 @@
+{
+  "name": "thoraxground",
+  "private": true,
+  "description": "Repo root: only holds the Supabase CLI. The web app lives in apps/web.",
+  "scripts": {
+    "supabase": "supabase"
+  },
+  "devDependencies": {
+    "supabase": "^3.6.0"
+  }
+}
