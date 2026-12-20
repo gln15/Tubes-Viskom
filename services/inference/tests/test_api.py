@@ -146,6 +146,16 @@ def test_return_image_gives_png_with_disclaimer_strip(client):
     assert png.startswith(b"\x89PNG\r\n\x1a\n")
     img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
     assert img.shape[1] == 500 and img.shape[0] > 600  # disclaimer strip appended below
+    heat = cv2.imdecode(
+        np.frombuffer(base64.b64decode(body["heatmap_image_base64"]), np.uint8), cv2.IMREAD_COLOR
+    )
+    assert heat.shape == img.shape  # same size, same disclaimer strip
+
+
+def test_heatmap_image_only_with_return_image(client):
+    assert post(client, encode(cxr_like(), ".png")).json()["heatmap_image_base64"] is None
+    body = post(client, encode(cxr_like(), ".png"), return_image="true", return_attention="false").json()
+    assert body["heatmap_image_base64"] is not None and body["attention_map"] is None
 
 
 @pytest.mark.parametrize("width", [500, 2517])

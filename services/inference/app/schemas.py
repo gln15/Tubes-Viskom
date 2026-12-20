@@ -39,6 +39,7 @@ class GroundResponse(BaseModel):
     input_format: Literal["png", "jpeg", "dicom"]
     attention_map: list[list[float]] | None
     grounded_image_base64: str | None
+    heatmap_image_base64: str | None = None  # attention overlay PNG, only with return_image=true
     preview_image_base64: str | None = None
     warnings: list[Literal["QUERY_OUT_OF_VOCAB"]]
     inference_time_ms: int

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import os
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -45,6 +48,12 @@ def test_real_dicom(real_client, name):
     assert 0.0 <= x1 < x2 <= 1.0 and 0.0 <= y1 < y2 <= 1.0
     assert 0.0 <= body["confidence_score"] <= 1.0
     assert len(body["attention_map"]) == 16
+    grounded, heatmap = (
+        cv2.imdecode(np.frombuffer(base64.b64decode(body[k]), np.uint8), cv2.IMREAD_COLOR)
+        for k in ("grounded_image_base64", "heatmap_image_base64")
+    )
+    assert heatmap.shape == grounded.shape
+    assert not np.array_equal(heatmap, grounded)  # the colour overlay is really there
     print(
         name,
         {

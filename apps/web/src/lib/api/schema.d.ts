@@ -100,6 +100,8 @@ export interface components {
             finding_detected: boolean;
             /** Grounded Image Base64 */
             grounded_image_base64: string | null;
+            /** Heatmap Image Base64 */
+            heatmap_image_base64?: string | null;
             /** Image Size */
             image_size: number[];
             /** Inference Time Ms */

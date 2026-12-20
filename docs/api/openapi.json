@@ -142,6 +142,17 @@
             ],
             "title": "Grounded Image Base64"
           },
+          "heatmap_image_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heatmap Image Base64"
+          },
           "image_size": {
             "items": {
               "type": "integer"
@@ -175,7 +186,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Preview Image Base64"
           },
           "prob_no_finding": {

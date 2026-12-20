@@ -10,7 +10,12 @@ from typing import Any, Protocol
 import cv2
 import numpy as np
 import torch
-from thoraxground.inference import IndonesianClinicalTranslator, encode_png_bytes, render_grounded_bgr
+from thoraxground.inference import (
+    IndonesianClinicalTranslator,
+    encode_png_bytes,
+    render_grounded_bgr,
+    render_heatmap_overlay_bgr,
+)
 from thoraxground.model import ID2CLASS
 
 from app.config import Settings
@@ -107,16 +112,22 @@ def ground(
                 prompt_id,
                 conf_threshold=threshold_used,
                 prob_nofind_threshold=settings.prob_nofind_threshold,
-                return_heatmap=return_attention,
+                return_heatmap=return_attention or return_image,  # the heatmap PNG needs attention too
                 return_overlay_bytes=False,
             )
 
-        image_b64 = None
+        image_b64 = heatmap_b64 = None
         if return_image:
             label = f"{result['class_name']} ({result['confidence'] * 100:.1f}%)"
             drawn = result["bbox_pixel"] if result["detected"] else None
             png = encode_png_bytes(_with_disclaimer(render_grounded_bgr(gray, drawn, label_txt=label)))
             image_b64 = base64.b64encode(png).decode("ascii")
+            if result["attention_map"] is not None:
+                attn = np.asarray(result["attention_map"], dtype=np.float32)
+                heat = encode_png_bytes(
+                    _with_disclaimer(render_heatmap_overlay_bgr(gray, attn, bbox_pixel=drawn))
+                )
+                heatmap_b64 = base64.b64encode(heat).decode("ascii")
 
         preview_b64 = None
         if fmt == "dicom":
@@ -144,6 +155,7 @@ def ground(
             input_format=fmt,
             attention_map=result.get("attention_map") if return_attention else None,
             grounded_image_base64=image_b64,
+            heatmap_image_base64=heatmap_b64,
             preview_image_base64=preview_b64,
             warnings=[] if any(t in prompt_en.lower() for t in KNOWN_TERMS) else ["QUERY_OUT_OF_VOCAB"],
             inference_time_ms=round((time.perf_counter() - t0) * 1000),

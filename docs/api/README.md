@@ -46,7 +46,7 @@ Untuk mengembangkan UI tanpa Supabase: `AUTH_DISABLED=true` (jangan pernah di de
 | `image` | file | ya | — | JPG/PNG ≤ 10 MB, DICOM ≤ 25 MB. Format dicek dari **magic bytes**, bukan nama/MIME file. |
 | `prompt` | string | ya | — | Kueri Bahasa Indonesia, 3–200 karakter (setelah trim). |
 | `confidence_threshold` | float 0–1 | tidak | `0.50` (env `DEFAULT_THRESHOLD`) | Ambang `finding_detected`. |
-| `return_image` | bool | tidak | `false` | `true` → server mengembalikan PNG berisi bbox + label + strip disclaimer, sebagai base64. |
+| `return_image` | bool | tidak | `false` | `true` → server mengembalikan dua PNG base64: bbox + label (`grounded_image_base64`) dan heatmap atensi + bbox (`heatmap_image_base64`), masing-masing dengan strip disclaimer. |
 | `return_attention` | bool | tidak | `true` | `true` → `attention_map` 16×16 ikut dikirim. |
 
 ### Respons 200 (contoh nyata, `foto_uji2.dicom`, CPU)
@@ -70,6 +70,7 @@ Untuk mengembangkan UI tanpa Supabase: `AUTH_DISABLED=true` (jangan pernah di de
   "input_format": "dicom",
   "attention_map": null,
   "grounded_image_base64": "iVBORw0KGgo...",
+  "heatmap_image_base64": "iVBORw0KGgo...",
   "warnings": [],
   "inference_time_ms": 1147,
   "retention_policy": "zero_retention_purged"
@@ -88,6 +89,7 @@ Untuk mengembangkan UI tanpa Supabase: `AUTH_DISABLED=true` (jangan pernah di de
 | `prompt_translated_en` | Hasil terjemahan; tampilkan untuk transparansi. |
 | `attention_map` | `float[16][16]`, di-upsample ke ukuran citra untuk overlay heatmap. `null` bila `return_attention=false`. |
 | `grounded_image_base64` | PNG base64 bila `return_image=true`, selain itu `null`. |
+| `heatmap_image_base64` | PNG base64 heatmap atensi (JET) di atas citra + bbox + strip disclaimer, bila `return_image=true`; selain itu `null`. |
 | `warnings` | `["QUERY_OUT_OF_VOCAB"]` bila terjemahan tidak memuat istilah temuan yang dikenal → UI menyarankan chip. |
 
 Konvensi PA/AP: sisi **kiri gambar = paru kanan pasien**.
@@ -134,7 +136,7 @@ const body = await res.json();           // GroundResponse | ErrorResponse
 
 ## Catatan untuk web
 
-- **Gambar overlay sebaiknya digambar di canvas klien** dari `bbox_normalized` (PRD FR-WEB-06). `return_image=true` mengembalikan PNG beresolusi penuh: untuk CXR 2500×3000, base64-nya ±9–11 MB per respons. Pakai hanya untuk demo/debug.
+- **Gambar overlay sebaiknya digambar di canvas klien** dari `bbox_normalized` (PRD FR-WEB-06). `return_image=true` mengembalikan dua PNG beresolusi penuh: untuk CXR 2500×3000, base64-nya ±9–11 MB per gambar, jadi ±20 MB per respons. Pakai hanya untuk demo/debug.
 - Server menyimpan nol data: citra dan kueri tidak ditulis ke disk, log, atau database.
 - CORS saat ini hanya mengizinkan `http://localhost:3000` (env `CORS_ORIGINS`).
 
