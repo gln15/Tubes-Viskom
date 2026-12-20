@@ -17,5 +17,6 @@ export const CHIPS: ReadonlyArray<{ label: string; prompt: string }> = [
 ];
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_DICOM_BYTES = 25 * 1024 * 1024;
 export const PROMPT_MIN = 3;
 export const PROMPT_MAX = 200;

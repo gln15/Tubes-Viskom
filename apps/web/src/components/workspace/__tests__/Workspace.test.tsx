@@ -113,6 +113,17 @@ describe("Workspace", () => {
     expect(groundImage).toHaveBeenCalledTimes(2);
   });
 
+  it("accepts DICOM uploads and renders preview_image_base64 after analysis", async () => {
+    groundImage.mockResolvedValue(result({ input_format: "dicom", preview_image_base64: "AAA=" }));
+    const user = await setup();
+    await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, pngFile("scan.dicom", ""));
+    expect(screen.getByText(/File DICOM siap dianalisis/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Efusi Pleura" }));
+    await user.click(screen.getByRole("button", { name: "Analisis" }));
+    const img = await screen.findByAltText("Rontgen dada yang diunggah");
+    expect(img).toHaveAttribute("src", "data:image/jpeg;base64,AAA=");
+  });
+
   it("'Analisis Baru' clears the image, prompt and result", async () => {
     groundImage.mockResolvedValue(result());
     const user = await setup();

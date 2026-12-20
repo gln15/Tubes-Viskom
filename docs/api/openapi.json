@@ -166,6 +166,18 @@
             "title": "Model Version",
             "type": "string"
           },
+          "preview_image_base64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Preview Image Base64"
+          },
           "prob_no_finding": {
             "title": "Prob No Finding",
             "type": "number"

@@ -1,16 +1,24 @@
-import { MAX_UPLOAD_BYTES, PROMPT_MAX, PROMPT_MIN } from "./constants";
+import { MAX_DICOM_BYTES, MAX_UPLOAD_BYTES, PROMPT_MAX, PROMPT_MIN } from "./constants";
 
 const IMAGE_TYPES: Record<string, readonly string[]> = {
   "image/png": [".png"],
   "image/jpeg": [".jpg", ".jpeg"],
 };
+const DICOM_EXTS = new Set([".dcm", ".dicom"]);
+const DICOM_TYPES = new Set(["", "application/dicom", "application/octet-stream"]);
+
+export function isDicomFile(file: File): boolean {
+  const dot = file.name.lastIndexOf(".");
+  return dot >= 0 && DICOM_EXTS.has(file.name.slice(dot).toLowerCase()) && DICOM_TYPES.has(file.type);
+}
 
 /** Client-side check only; the API re-checks magic bytes. Returns an error message or null. */
 export function validateImageFile(file: File): string | null {
-  const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
-  if (!IMAGE_TYPES[file.type]?.includes(ext)) return "Format tidak didukung. Gunakan file JPG atau PNG.";
-  if (file.size > MAX_UPLOAD_BYTES) return "Ukuran file melebihi 10 MB.";
   if (file.size === 0) return "File kosong.";
+  if (isDicomFile(file)) return file.size > MAX_DICOM_BYTES ? "Ukuran file DICOM melebihi 25 MB." : null;
+  const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+  if (!IMAGE_TYPES[file.type]?.includes(ext)) return "Format tidak didukung. Gunakan file JPG, PNG, atau DICOM.";
+  if (file.size > MAX_UPLOAD_BYTES) return "Ukuran file melebihi 10 MB.";
   return null;
 }
 

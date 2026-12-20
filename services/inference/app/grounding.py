@@ -118,6 +118,13 @@ def ground(
             png = encode_png_bytes(_with_disclaimer(render_grounded_bgr(gray, drawn, label_txt=label)))
             image_b64 = base64.b64encode(png).decode("ascii")
 
+        preview_b64 = None
+        if fmt == "dicom":
+            ok, buf = cv2.imencode(".jpg", gray, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            if ok:
+                preview_b64 = base64.b64encode(buf.tobytes()).decode("ascii")
+            del buf
+
         prompt_en = result["prompt_en"]
         return GroundResponse(
             status="success",
@@ -137,6 +144,7 @@ def ground(
             input_format=fmt,
             attention_map=result.get("attention_map") if return_attention else None,
             grounded_image_base64=image_b64,
+            preview_image_base64=preview_b64,
             warnings=[] if any(t in prompt_en.lower() for t in KNOWN_TERMS) else ["QUERY_OUT_OF_VOCAB"],
             inference_time_ms=round((time.perf_counter() - t0) * 1000),
             retention_policy="zero_retention_purged",

@@ -111,6 +111,8 @@ export interface components {
             input_format: "png" | "jpeg" | "dicom";
             /** Model Version */
             model_version: string;
+            /** Preview Image Base64 */
+            preview_image_base64?: string | null;
             /** Prob No Finding */
             prob_no_finding: number;
             /** Prompt Original Id */

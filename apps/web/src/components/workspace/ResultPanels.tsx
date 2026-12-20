@@ -28,12 +28,14 @@ function Placeholder({ text }: { text: string }) {
 }
 
 export function ResultPanels({
+  hasFile = false,
   previewUrl,
   result,
   submitting,
   overlay,
   onImage,
 }: {
+  hasFile?: boolean;
   previewUrl: string | null;
   result: GroundResult | null;
   submitting: boolean;
@@ -80,10 +82,16 @@ export function ResultPanels({
     <div className="grid gap-4 md:grid-cols-2">
       <Panel title="Citra asli">
         {previewUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element -- local object URL, never sent to an image optimizer
+          // eslint-disable-next-line @next/next/no-img-element -- local object URL or in-memory data URL
           <img src={previewUrl} alt="Rontgen dada yang diunggah" className="h-auto max-h-[70vh] w-auto max-w-full" />
         ) : (
-          <Placeholder text="Belum ada citra. Unggah CXR di langkah 1." />
+          <Placeholder
+            text={
+              hasFile
+                ? "File DICOM siap dianalisis. Pratinjau citra akan tampil setelah analisis."
+                : "Belum ada citra. Unggah CXR di langkah 1."
+            }
+          />
         )}
       </Panel>
       <Panel title="Hasil lokalisasi">

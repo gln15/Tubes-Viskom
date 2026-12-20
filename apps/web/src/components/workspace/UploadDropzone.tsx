@@ -34,10 +34,10 @@ export function UploadDropzone({ fileName, onFile }: { fileName: string | null; 
       >
         <ImageUp aria-hidden className="size-7 text-primary" />
         <span className="text-sm font-medium">{fileName ?? "Seret CXR ke sini atau pilih file"}</span>
-        <span className="text-xs text-muted">JPG atau PNG, maks. 10 MB</span>
+        <span className="text-xs text-muted">JPG/PNG maks. 10 MB, atau DICOM maks. 25 MB</span>
         <input
           type="file"
-          accept="image/png,image/jpeg"
+          accept="image/png,image/jpeg,.dcm,.dicom,application/dicom"
           aria-describedby={error ? "upload-error" : undefined}
           className="sr-only"
           onChange={(e) => {

@@ -7,7 +7,7 @@ import { ApiClientError, ERROR_MESSAGES, groundImage } from "@/lib/api/client";
 import { CHIPS, PROMPT_MAX } from "@/lib/constants";
 import { downloadResultPng } from "@/lib/overlay";
 import { createBrowserSupabase } from "@/lib/supabase/client";
-import { validatePrompt } from "@/lib/validation";
+import { isDicomFile, validatePrompt } from "@/lib/validation";
 import { canSubmit, initialState, workspaceReducer } from "@/lib/workspace-state";
 import { DisclaimerModal } from "./DisclaimerModal";
 import { ResultDetails } from "./ResultDetails";
@@ -45,7 +45,7 @@ export function Workspace() {
   const setFile = (file: File) => {
     abortRef.current?.abort();
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-    urlRef.current = URL.createObjectURL(file);
+    urlRef.current = isDicomFile(file) ? null : URL.createObjectURL(file);
     dispatch({ type: "setFile", file, previewUrl: urlRef.current });
   };
 
@@ -199,6 +199,7 @@ export function Workspace() {
         </aside>
 
         <ResultPanels
+          hasFile={state.file !== null}
           previewUrl={state.previewUrl}
           result={state.result}
           submitting={submitting}

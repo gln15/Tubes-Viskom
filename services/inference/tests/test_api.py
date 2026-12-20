@@ -58,6 +58,7 @@ def test_ground_accepts_png_jpeg_dicom(client, predictor, data, fmt):
     assert body["bbox_pixels"] == [50, 300, 200, 540]
     assert len(body["attention_map"]) == 16
     assert body["grounded_image_base64"] is None
+    assert (body["preview_image_base64"] is not None) == (fmt == "dicom")
     assert body["warnings"] == []
     assert body["retention_policy"] == "zero_retention_purged"
 

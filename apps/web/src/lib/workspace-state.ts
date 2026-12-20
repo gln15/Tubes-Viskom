@@ -18,7 +18,7 @@ export type WorkspaceState = {
 
 export type WorkspaceAction =
   | { type: "acceptDisclaimer" }
-  | { type: "setFile"; file: File; previewUrl: string }
+  | { type: "setFile"; file: File; previewUrl: string | null }
   | { type: "setPrompt"; prompt: string }
   | { type: "submit" }
   | { type: "success"; seq: number; result: GroundResult }
@@ -56,7 +56,16 @@ export function workspaceReducer(s: WorkspaceState, a: WorkspaceAction): Workspa
       return canSubmit(s) ? { ...s, phase: "submitting", error: null, requestSeq: s.requestSeq + 1 } : s;
     case "success":
       if (a.seq !== s.requestSeq) return s; // late response for an old or reset request
-      return { ...s, phase: "success", result: a.result, threshold: a.result.threshold_used, showAttention: false };
+      return {
+        ...s,
+        phase: "success",
+        result: a.result,
+        previewUrl: a.result.preview_image_base64
+          ? `data:image/jpeg;base64,${a.result.preview_image_base64}`
+          : s.previewUrl,
+        threshold: a.result.threshold_used,
+        showAttention: false,
+      };
     case "failure":
       if (a.seq !== s.requestSeq) return s;
       return { ...s, phase: "error", error: a.error };

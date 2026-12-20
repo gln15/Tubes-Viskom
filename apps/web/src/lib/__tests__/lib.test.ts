@@ -21,6 +21,9 @@ describe("validation", () => {
   it("checks MIME and extension together, and the size limit", () => {
     expect(validateImageFile(pngFile())).toBeNull();
     expect(validateImageFile(pngFile("a.jpeg", "image/jpeg"))).toBeNull();
+    expect(validateImageFile(pngFile("a.dcm", ""))).toBeNull();
+    expect(validateImageFile(pngFile("a.dicom", "application/dicom", 20 * 1024 * 1024))).toBeNull();
+    expect(validateImageFile(pngFile("a.dicom", "application/dicom", 25 * 1024 * 1024 + 1))).not.toBeNull();
     expect(validateImageFile(pngFile("a.gif", "image/gif"))).not.toBeNull();
     expect(validateImageFile(pngFile("a.png", "text/plain"))).not.toBeNull();
     expect(validateImageFile(pngFile("a.png", "image/png", 10 * 1024 * 1024 + 1))).not.toBeNull();
