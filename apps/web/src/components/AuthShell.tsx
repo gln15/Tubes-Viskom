@@ -10,7 +10,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
           <ScanLine aria-hidden className="size-7" />
           <span className="font-heading text-xl font-semibold tracking-tight text-fg">ThoraxGround</span>
         </div>
-        <section className="rounded-2xl border border-border bg-surface p-6 shadow-lg sm:p-8">
+        <section className="rounded-xl border border-border bg-surface p-6 sm:p-8">
           <h1 className="text-2xl font-semibold">{title}</h1>
           <p className="mt-1 text-sm text-muted">{subtitle}</p>
           <div className="mt-6">{children}</div>

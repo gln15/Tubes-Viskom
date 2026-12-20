@@ -3,14 +3,14 @@
 import { Loader2, ScanSearch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { GroundResult } from "@/lib/api/client";
-import { drawOverlay, isFindingShown, type OverlayOptions } from "@/lib/overlay";
+import { drawOverlay, formatPct, isFindingShown, type OverlayOptions } from "@/lib/overlay";
 
 const DISPLAY_MAX_SIDE = 2048; // enough for a sharp on-screen canvas without huge memory on tablets
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function Panel({ title, dark, children }: { title: string; dark: boolean; children: React.ReactNode }) {
   return (
-    <figure className="flex min-h-72 flex-col overflow-hidden rounded-xl border border-border bg-black">
-      <figcaption className="border-b border-border bg-surface px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted">
+    <figure className={`flex min-h-72 flex-col overflow-hidden rounded-xl border border-border ${dark ? "bg-black" : "bg-surface-2"}`}>
+      <figcaption className="border-b border-border bg-surface px-4 py-2 text-sm font-medium text-fg">
         {title}
       </figcaption>
       <div className="relative flex flex-1 items-center justify-center p-2">{children}</div>
@@ -18,10 +18,11 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function Placeholder({ text }: { text: string }) {
+function Placeholder({ text, busy = false }: { text: string; busy?: boolean }) {
+  const Icon = busy ? Loader2 : ScanSearch;
   return (
     <div className="flex flex-col items-center gap-2 px-6 py-16 text-center text-sm text-muted">
-      <ScanSearch aria-hidden className="size-8" />
+      <Icon aria-hidden className={`size-8 ${busy ? "animate-spin text-primary" : ""}`} />
       {text}
     </div>
   );
@@ -75,12 +76,12 @@ export function ResultPanels({
   }, [img, result, overlay]);
 
   const label = result
-    ? `Hasil grounding: ${isFindingShown(result, overlay.threshold) ? `${result.class_name}, keyakinan ${(result.confidence_score * 100).toFixed(1)}%` : "tidak ditemukan temuan signifikan"}`
+    ? `Hasil grounding: ${isFindingShown(result, overlay.threshold) ? `${result.class_name}, keyakinan ${formatPct(result.confidence_score)}` : "tidak ditemukan temuan signifikan"}`
     : undefined;
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <Panel title="Citra asli">
+      <Panel title="Citra asli" dark={!!previewUrl}>
         {previewUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- local object URL or in-memory data URL
           <img src={previewUrl} alt="Rontgen dada yang diunggah" className="h-auto max-h-[70vh] w-auto max-w-full" />
@@ -94,13 +95,13 @@ export function ResultPanels({
           />
         )}
       </Panel>
-      <Panel title="Hasil lokalisasi">
+      <Panel title="Hasil lokalisasi" dark={!!result}>
         {result ? (
           <canvas ref={canvasRef} role="img" aria-label={label} className="h-auto max-h-[70vh] w-auto max-w-full" />
         ) : (
-          <Placeholder text={submitting ? "Menganalisis citra…" : "Hasil akan tampil di sini setelah analisis."} />
+          <Placeholder busy={submitting} text={submitting ? "Menganalisis citra…" : "Hasil akan tampil di sini setelah analisis."} />
         )}
-        {submitting && (
+        {submitting && result && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/60" aria-hidden>
             <Loader2 className="size-8 animate-spin text-primary" />
           </div>

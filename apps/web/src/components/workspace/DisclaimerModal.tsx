@@ -21,7 +21,7 @@ export function DisclaimerModal({ onAccept }: { onAccept: () => void }) {
       ref={ref}
       aria-labelledby="disclaimer-title"
       onCancel={(e) => e.preventDefault()}
-      className="m-auto w-[min(36rem,calc(100%-2rem))] rounded-2xl border border-border bg-surface p-0 text-fg backdrop:bg-black/70"
+      className="m-auto w-[min(36rem,calc(100%-2rem))] max-h-[90dvh] overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-0 text-fg shadow-xl backdrop:bg-gray-900/40"
     >
       <div className="p-6 sm:p-8">
         <div className="flex items-center gap-3">
@@ -30,7 +30,7 @@ export function DisclaimerModal({ onAccept }: { onAccept: () => void }) {
             Sebelum memulai
           </h2>
         </div>
-        <p className="mt-4 text-sm leading-relaxed text-fg/90">{DISCLAIMER_TEXT}</p>
+        <p className="mt-4 text-sm leading-relaxed text-fg">{DISCLAIMER_TEXT}</p>
         <p className="mt-3 text-sm text-muted">
           Citra dan kueri diproses di memori lalu dihapus. Tidak ada yang disimpan di server.
         </p>
@@ -50,7 +50,7 @@ export function DisclaimerModal({ onAccept }: { onAccept: () => void }) {
             ref.current?.close?.(); // optional: jsdom has no dialog.close
             onAccept();
           }}
-          className="mt-4 h-11 w-full cursor-pointer rounded-lg bg-primary font-semibold text-on-primary transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-4 h-11 w-full cursor-pointer rounded-lg bg-primary font-semibold text-on-primary transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
         >
           Lanjutkan ke workspace
         </button>

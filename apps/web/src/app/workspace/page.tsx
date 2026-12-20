@@ -20,7 +20,7 @@ export default async function WorkspacePage() {
 
   return (
     <>
-      <header className="sticky top-0 z-10 border-b border-border bg-bg/90 backdrop-blur">
+      <header className="sticky top-0 z-10 border-b border-border bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-2 text-primary">

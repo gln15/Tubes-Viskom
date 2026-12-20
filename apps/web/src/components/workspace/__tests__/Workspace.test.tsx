@@ -74,7 +74,7 @@ describe("Workspace", () => {
     const user = await setup();
     await fillAndAnalyze(user);
     expect(await screen.findByText("Pleural effusion")).toBeInTheDocument();
-    expect(screen.getAllByText("80.0%").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("80,0%").length).toBeGreaterThan(0);
     expect(screen.getByText(/pleural effusion/, { selector: "span" })).toBeInTheDocument();
     expect(groundImage.mock.calls[0][0]).toMatchObject({ prompt: "Deteksi area efusi pleura" });
   });

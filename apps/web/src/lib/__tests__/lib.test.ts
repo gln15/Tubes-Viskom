@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiClientError, groundImage } from "../api/client";
 import { CHIPS, DISCLAIMER_TEXT } from "../constants";
-import { bboxToCanvas, exportFileName, exportScale, isFindingShown, jet } from "../overlay";
+import { bboxToCanvas, exportFileName, exportScale, formatPct, isFindingShown, jet } from "../overlay";
 import { STR_ERROR_MESSAGES, validateImageFile, validatePrompt, validateRegisterForm } from "../validation";
 import { canSubmit, initialState, workspaceReducer as r } from "../workspace-state";
 import { pngFile, result } from "./fixtures";
@@ -171,5 +171,12 @@ describe("overlay", () => {
   it("jet goes blue to red", () => {
     expect(jet(0)).toEqual([0, 0, 128]);
     expect(jet(1)).toEqual([128, 0, 0]);
+  });
+});
+
+describe("formatPct", () => {
+  it("uses the Indonesian decimal comma", () => {
+    expect(formatPct(0.734)).toBe("73,4%");
+    expect(formatPct(0.05)).toBe("5,0%");
   });
 });

@@ -2,9 +2,7 @@
 
 import { CircleCheck, CircleSlash, Download, Languages, RotateCcw, TriangleAlert } from "lucide-react";
 import type { GroundResult } from "@/lib/api/client";
-import { isFindingShown } from "@/lib/overlay";
-
-const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
+import { formatPct as pct, isFindingShown } from "@/lib/overlay";
 
 export function ResultDetails({
   result,
@@ -26,8 +24,8 @@ export function ResultDetails({
   const shown = isFindingShown(result, threshold);
   return (
     <section aria-labelledby="result-title" className="space-y-4">
-      <h2 id="result-title" className="text-sm font-semibold uppercase tracking-wide text-muted">
-        3 · Hasil
+      <h2 id="result-title" className="text-sm font-semibold text-fg">
+        <span className="text-muted tabular-nums">3.</span> Hasil
       </h2>
 
       <div className={`rounded-xl border p-4 ${shown ? "border-primary/50 bg-primary/5" : "border-border bg-surface-2"}`}>
@@ -73,6 +71,7 @@ export function ResultDetails({
           max={0.95}
           step={0.05}
           value={threshold}
+          aria-valuetext={pct(threshold)}
           onChange={(e) => onThreshold(Number(e.target.value))}
           className="mt-2 w-full cursor-pointer accent-primary"
         />

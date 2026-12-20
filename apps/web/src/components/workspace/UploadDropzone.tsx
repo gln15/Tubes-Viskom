@@ -28,8 +28,8 @@ export function UploadDropzone({ fileName, onFile }: { fileName: string | null; 
           setDragging(false);
           take(e.dataTransfer.files[0]);
         }}
-        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors focus-within:border-primary hover:border-primary/70 ${
-          dragging ? "border-primary bg-primary/5" : "border-border"
+        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/40 hover:border-primary/70 ${
+          dragging ? "border-primary bg-primary/5" : "border-border-strong"
         }`}
       >
         <ImageUp aria-hidden className="size-7 text-primary" />

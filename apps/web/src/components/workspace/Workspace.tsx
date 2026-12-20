@@ -18,8 +18,8 @@ const RETRYABLE = new Set(["TIMEOUT", "NETWORK", "INFERENCE_ERROR", "RATE_LIMITE
 
 function StepTitle({ n, children }: { n: number; children: string }) {
   return (
-    <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">
-      {n} · {children}
+    <h2 className="mb-3 text-sm font-semibold text-fg">
+      <span className="text-muted tabular-nums">{n}.</span> {children}
     </h2>
   );
 }
@@ -135,7 +135,7 @@ export function Workspace() {
                     e.currentTarget.form?.requestSubmit();
                   }
                 }}
-                className="block w-full resize-none rounded-lg border border-border bg-bg p-3 text-base placeholder:text-muted/70 focus:border-primary aria-invalid:border-danger"
+                className="block w-full resize-none rounded-lg border border-border-strong bg-bg p-3 text-base placeholder:text-muted focus:border-primary aria-invalid:border-danger"
               />
               <p id="prompt-help" className={`text-xs ${promptError ? "text-danger" : "text-muted"}`}>
                 {promptError ?? `${[...state.prompt].length}/${PROMPT_MAX} karakter · Enter untuk analisis`}
@@ -148,7 +148,7 @@ export function Workspace() {
                     type="button"
                     aria-pressed={state.prompt === c.prompt}
                     onClick={() => dispatch({ type: "setPrompt", prompt: c.prompt })}
-                    className="min-h-9 cursor-pointer rounded-full border border-border px-3 text-sm transition-colors hover:border-primary aria-pressed:border-primary aria-pressed:bg-primary/15 aria-pressed:text-primary"
+                    className="min-h-9 cursor-pointer rounded-full pointer-coarse:min-h-11 border border-border-strong px-3 text-sm transition-colors hover:border-primary aria-pressed:border-primary aria-pressed:bg-primary/15 aria-pressed:text-primary"
                   >
                     {c.label}
                   </button>
@@ -158,7 +158,7 @@ export function Workspace() {
               <button
                 type="submit"
                 disabled={!canSubmit(state)}
-                className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary font-semibold text-on-primary transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary font-semibold text-on-primary transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Send aria-hidden className="size-4" />}
                 {submitting ? "Menganalisis…" : "Analisis"}
@@ -177,7 +177,7 @@ export function Workspace() {
                 <button
                   type="button"
                   onClick={() => void submit()}
-                  className="mt-2 inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-danger/50 px-3 font-medium hover:bg-danger/10"
+                  className="mt-2 inline-flex min-h-9 cursor-pointer pointer-coarse:min-h-11 items-center gap-1.5 rounded-md border border-danger/50 px-3 font-medium hover:bg-danger/10"
                 >
                   <RotateCw aria-hidden className="size-4" /> Coba lagi
                 </button>

@@ -4,6 +4,10 @@ import { DISCLAIMER_SHORT } from "./constants";
 export const BOX_COLOR = "#22D3EE";
 const NOT_FOUND_TEXT = "Tidak ditemukan temuan signifikan";
 
+const PCT = new Intl.NumberFormat("id-ID", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
+/** Indonesian percent with one decimal: 0.734 → "73,4%". */
+export const formatPct = (v: number) => PCT.format(v);
+
 export function bboxToCanvas(bbox: readonly number[], w: number, h: number) {
   const [x1, y1, x2, y2] = bbox;
   return { x: x1 * w, y: y1 * h, w: x2 * w - x1 * w, h: y2 * h - y1 * h };
@@ -88,7 +92,7 @@ export function drawOverlay(
     ctx.strokeStyle = BOX_COLOR;
     ctx.lineWidth = Math.max(2, unit * 0.4);
     ctx.strokeRect(b.x, b.y, b.w, b.h);
-    drawLabel(ctx, `${result.class_name} ${(result.confidence_score * 100).toFixed(1)}%`, b.x, b.y, unit * 2.2, BOX_COLOR);
+    drawLabel(ctx, `${result.class_name} ${formatPct(result.confidence_score)}`, b.x, b.y, unit * 2.2, BOX_COLOR);
   } else {
     drawLabel(ctx, NOT_FOUND_TEXT, unit * 2, unit * 5, unit * 2.2, "#E2E8F0");
   }

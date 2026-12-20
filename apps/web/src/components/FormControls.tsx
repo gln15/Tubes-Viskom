@@ -18,7 +18,7 @@ export function Field({ label, name, error, hint, ...input }: FieldProps) {
         name={name}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        className="mt-1.5 block h-11 w-full rounded-lg border border-border bg-bg px-3 text-base text-fg placeholder:text-muted/70 transition-colors focus:border-primary aria-invalid:border-danger"
+        className="mt-1.5 block h-11 w-full rounded-lg border border-border-strong bg-bg px-3 text-base text-fg placeholder:text-muted transition-colors focus:border-primary aria-invalid:border-danger"
         {...input}
       />
       {error ? (
@@ -40,7 +40,7 @@ export function SubmitButton({ children, pendingText }: { children: string; pend
     <button
       type="submit"
       disabled={pending}
-      className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary font-semibold text-on-primary transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+      className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary font-semibold text-on-primary transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-60"
     >
       {pending && <Loader2 aria-hidden className="size-4 animate-spin" />}
       {pending ? pendingText : children}
