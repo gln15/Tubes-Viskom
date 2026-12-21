@@ -21,6 +21,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/preprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preprocess Endpoint
+         * @description Konversi DICOM (windowing) ke PNG lossless di memori; dipakai klien untuk pratinjau dan
+         *     permintaan berikutnya agar tidak mengunggah ulang DICOM besar.
+         */
+        post: operations["preprocess_endpoint_api_v1_preprocess_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/screen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Screen Endpoint
+         * @description Skrining: grounding ke-14 kelas temuan sekaligus pada satu citra.
+         */
+        post: operations["screen_endpoint_api_v1_screen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -68,6 +109,26 @@ export interface components {
              */
             return_image: boolean;
         };
+        /** Body_preprocess_endpoint_api_v1_preprocess_post */
+        Body_preprocess_endpoint_api_v1_preprocess_post: {
+            /**
+             * Image
+             * Format: binary
+             * @description CXR: DICOM ≤ 25 MB (atau JPG/PNG ≤ 10 MB)
+             */
+            image: string;
+        };
+        /** Body_screen_endpoint_api_v1_screen_post */
+        Body_screen_endpoint_api_v1_screen_post: {
+            /** Confidence Threshold */
+            confidence_threshold?: number | null;
+            /**
+             * Image
+             * Format: binary
+             * @description CXR: JPG/PNG ≤ 10 MB atau DICOM ≤ 25 MB
+             */
+            image: string;
+        };
         /** ErrorResponse */
         ErrorResponse: {
             /** Error Code */
@@ -111,23 +172,28 @@ export interface components {
              * @enum {string}
              */
             input_format: "png" | "jpeg" | "dicom";
+            location: components["schemas"]["Location"];
             /** Model Version */
             model_version: string;
             /** Preview Image Base64 */
             preview_image_base64?: string | null;
             /** Prob No Finding */
             prob_no_finding: number;
+            /** Prob Nofind Threshold Used */
+            prob_nofind_threshold_used: number;
             /** Prompt Original Id */
             prompt_original_id: string;
             /** Prompt Translated En */
             prompt_translated_en: string;
+            /** Record Id */
+            record_id?: string | null;
             /** Request Id */
             request_id: string;
             /**
              * Retention Policy
-             * @constant
+             * @enum {string}
              */
-            retention_policy: "zero_retention_purged";
+            retention_policy: "zero_retention_purged" | "stored";
             /**
              * Status
              * @constant
@@ -151,6 +217,80 @@ export interface components {
             status: "ok";
             /** Warm */
             warm: boolean;
+        };
+        /**
+         * Location
+         * @description Zone of the box centre in PATIENT terms (PA/AP: image left = patient right).
+         */
+        Location: {
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "right" | "left" | "central";
+            /**
+             * Zone
+             * @enum {string}
+             */
+            zone: "upper" | "mid" | "lower";
+        };
+        /** ScreenFinding */
+        ScreenFinding: {
+            /** Attention Map */
+            attention_map: number[][];
+            /** Bbox Normalized */
+            bbox_normalized: number[];
+            /** Class Id */
+            class_id: number;
+            /** Class Name */
+            class_name: string;
+            /** Confidence Score */
+            confidence_score: number;
+            /** Finding Detected */
+            finding_detected: boolean;
+            location: components["schemas"]["Location"];
+            /** Prob No Finding */
+            prob_no_finding: number;
+            /** Prompt En */
+            prompt_en: string;
+            /** Query Class Id */
+            query_class_id: number;
+            /** Query Class Name */
+            query_class_name: string;
+        };
+        /** ScreenResponse */
+        ScreenResponse: {
+            /** Findings */
+            findings: components["schemas"]["ScreenFinding"][];
+            /** Image Size */
+            image_size: number[];
+            /** Inference Time Ms */
+            inference_time_ms: number;
+            /**
+             * Input Format
+             * @enum {string}
+             */
+            input_format: "png" | "jpeg" | "dicom";
+            /** Model Version */
+            model_version: string;
+            /** Prob Nofind Threshold Used */
+            prob_nofind_threshold_used: number;
+            /** Record Id */
+            record_id?: string | null;
+            /** Request Id */
+            request_id: string;
+            /**
+             * Retention Policy
+             * @enum {string}
+             */
+            retention_policy: "zero_retention_purged" | "stored";
+            /**
+             * Status
+             * @constant
+             */
+            status: "success";
+            /** Threshold Used */
+            threshold_used: number;
         };
     };
     responses: never;
@@ -181,6 +321,198 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroundResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preprocess_endpoint_api_v1_preprocess_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preprocess_endpoint_api_v1_preprocess_post"];
+            };
+        };
+        responses: {
+            /** @description PNG grayscale 8-bit */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    screen_endpoint_api_v1_screen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_screen_endpoint_api_v1_screen_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreenResponse"];
                 };
             };
             /** @description Bad Request */

@@ -1,12 +1,11 @@
-import type { GroundResult } from "./api/client";
+import { type Finding, formatPct, isFindingShown, type Rule } from "./analysis";
 import { DISCLAIMER_SHORT } from "./constants";
 
-export const BOX_COLOR = "#22D3EE";
-const NOT_FOUND_TEXT = "Tidak ditemukan temuan signifikan";
+export { formatPct, isFindingShown };
 
-const PCT = new Intl.NumberFormat("id-ID", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
-/** Indonesian percent with one decimal: 0.734 → "73,4%". */
-export const formatPct = (v: number) => PCT.format(v);
+export const BOX_COLOR = "#22D3EE";
+export const SELECTED_COLOR = "#FACC15";
+const NOT_FOUND_TEXT = "Tidak ditemukan temuan signifikan";
 
 export function bboxToCanvas(bbox: readonly number[], w: number, h: number) {
   const [x1, y1, x2, y2] = bbox;
@@ -15,11 +14,6 @@ export function bboxToCanvas(bbox: readonly number[], w: number, h: number) {
 
 export function exportScale(w: number, h: number, maxSide = 4096): number {
   return Math.min(1, maxSide / Math.max(w, h));
-}
-
-/** The slider re-evaluates the API's decision locally, without a new request. */
-export function isFindingShown(result: GroundResult, threshold: number): boolean {
-  return result.class_name !== "No finding" && result.confidence_score >= threshold;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -60,12 +54,28 @@ function drawAttention(ctx: CanvasRenderingContext2D, map: number[][], w: number
   ctx.restore();
 }
 
-function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, bg: string) {
+type Rect = { x: number; top: number; w: number; h: number };
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
+
+/** Draw a label above (x, y); shifted right past any label in `placed` it would cover. */
+function drawLabel(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  size: number,
+  bg: string,
+  placed: Rect[] = [],
+) {
   ctx.font = `600 ${size}px Figtree, system-ui, sans-serif`;
   const padX = size * 0.4;
   const boxW = ctx.measureText(text).width + padX * 2;
   const boxH = size * 1.4;
   const top = Math.max(0, y - boxH);
+  const r = { x, top, w: boxW, h: boxH };
+  for (let hit = placed.find((p) => overlaps(r, p)); hit; hit = placed.find((p) => overlaps(r, p))) r.x = hit.x + hit.w + 1;
+  placed.push(r);
+  x = r.x;
   ctx.fillStyle = bg;
   ctx.fillRect(x, top, boxW, boxH);
   ctx.fillStyle = "#000000";
@@ -73,34 +83,58 @@ function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: nu
   ctx.fillText(text, x + padX, top + boxH / 2);
 }
 
-export type OverlayOptions = { threshold: number; showAttention: boolean };
+export type OverlayOptions = { rule: Rule; showAttention: boolean; selected: number | null };
 
-/** Draw the image, optional attention heatmap and the box (or the not-found note) at w×h. */
+/** Index of the finding whose heatmap is shown: the selected one, else the first shown, else the first. */
+export function focusIndex(findings: Finding[], opts: OverlayOptions): number {
+  if (opts.selected !== null) return opts.selected;
+  const i = findings.findIndex((f) => isFindingShown(f, opts.rule));
+  return i < 0 ? 0 : i;
+}
+
+/** Draw the image, optional attention heatmap and every shown box (or the not-found note) at w×h. */
 export function drawOverlay(
   ctx: CanvasRenderingContext2D,
   img: CanvasImageSource,
   w: number,
   h: number,
-  result: GroundResult,
+  findings: Finding[],
   opts: OverlayOptions,
 ): void {
   ctx.drawImage(img, 0, 0, w, h);
-  if (opts.showAttention && result.attention_map) drawAttention(ctx, result.attention_map, w, h);
+  const map = findings[focusIndex(findings, opts)]?.attention_map;
+  if (opts.showAttention && map) drawAttention(ctx, map, w, h);
   const unit = Math.max(w, h) / 100;
-  if (isFindingShown(result, opts.threshold)) {
-    const b = bboxToCanvas(result.bbox_normalized, w, h);
-    ctx.strokeStyle = BOX_COLOR;
-    ctx.lineWidth = Math.max(2, unit * 0.4);
-    ctx.strokeRect(b.x, b.y, b.w, b.h);
-    drawLabel(ctx, `${result.class_name} ${formatPct(result.confidence_score)}`, b.x, b.y, unit * 2.2, BOX_COLOR);
-  } else {
+  const shown = findings.map((f, i) => ({ f, i })).filter(({ f }) => isFindingShown(f, opts.rule));
+  if (!shown.length) {
     drawLabel(ctx, NOT_FOUND_TEXT, unit * 2, unit * 5, unit * 2.2, "#E2E8F0");
+    return;
+  }
+  // Selected box last, so it is drawn on top.
+  shown.sort((a, b) => Number(a.i === opts.selected) - Number(b.i === opts.selected));
+  const placed: Rect[] = [];
+  for (const { f, i } of shown) {
+    const n = findings.filter((g, j) => j <= i && isFindingShown(g, opts.rule)).length;
+    const color = i === opts.selected ? SELECTED_COLOR : BOX_COLOR;
+    const box = bboxToCanvas(f.bbox_normalized, w, h);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2, unit * (i === opts.selected ? 0.6 : 0.4));
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    // Several boxes often share one zone: only the number there (the list names it), full text for one or the selected.
+    const full = shown.length === 1 || i === opts.selected;
+    const text = full ? `${findings.length > 1 ? `${n}. ` : ""}${f.label} ${formatPct(f.confidence_score)}` : String(n);
+    drawLabel(ctx, text, box.x, box.y, unit * 2.2, color, placed);
   }
 }
 
 /** Render at most 4096 px on the long side, with the disclaimer band embedded (AGENTS.md rule 17). */
-export function renderExport(img: HTMLImageElement, result: GroundResult, opts: OverlayOptions): HTMLCanvasElement {
-  const s = exportScale(img.naturalWidth, img.naturalHeight);
+export function renderExport(
+  img: HTMLImageElement,
+  findings: Finding[],
+  opts: OverlayOptions,
+  maxSide = 4096,
+): HTMLCanvasElement {
+  const s = exportScale(img.naturalWidth, img.naturalHeight, maxSide);
   const w = Math.round(img.naturalWidth * s);
   const h = Math.round(img.naturalHeight * s);
   const band = Math.round(Math.max(28, w * 0.035));
@@ -109,7 +143,7 @@ export function renderExport(img: HTMLImageElement, result: GroundResult, opts: 
   canvas.height = h + band;
   const ctx = canvas.getContext("2d");
   if (!ctx) return canvas;
-  drawOverlay(ctx, img, w, h, result, opts);
+  drawOverlay(ctx, img, w, h, findings, opts);
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, h, w, band);
   ctx.fillStyle = "#FFFFFF";
@@ -125,8 +159,8 @@ export function renderExport(img: HTMLImageElement, result: GroundResult, opts: 
 }
 
 /** Download from the browser only; nothing is uploaded or stored. */
-export function downloadResultPng(img: HTMLImageElement, result: GroundResult, opts: OverlayOptions): void {
-  renderExport(img, result, opts).toBlob((blob) => {
+export function downloadResultPng(img: HTMLImageElement, findings: Finding[], opts: OverlayOptions): void {
+  renderExport(img, findings, opts).toBlob((blob) => {
     if (!blob) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

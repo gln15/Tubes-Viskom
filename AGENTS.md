@@ -68,11 +68,11 @@ Jalankan tes yang relevan sebelum menyatakan pekerjaan selesai. Bila ada perinta
 
 ## 5. Aturan keras (jangan dilanggar)
 
-### Privasi / zero-retention
-1. **Jangan pernah** menulis citra unggahan, hasil overlay, atau teks kueri ke disk (`/tmp` juga), bucket, database, atau log. Proses semuanya di memori (`bytes`, `io.BytesIO`, `np.ndarray`).
-2. Endpoint inferensi wajib memakai `try/finally` untuk membersihkan buffer/tensor.
-3. Logging hanya mencatat `request_id, path, status, latency_ms`. Jangan log body request, kueri, atau base64.
-4. Tidak ada tabel/kolom untuk citra, kueri, atau hasil prediksi. `inference_audit_logs` hanya berisi metadata teknis (lihat PRD §5.4 FR-SEC-04).
+### Privasi (PRD v1.2: riwayat berbatas waktu, menggantikan zero-retention v1.1)
+1. **Jangan pernah** menulis citra unggahan, hasil overlay, atau teks kueri ke disk (`/tmp` juga) atau log. Proses di memori (`bytes`, `io.BytesIO`, `np.ndarray`). Satu-satunya penyimpanan adalah riwayat (aturan 4).
+2. Endpoint inferensi wajib memakai `try/finally` untuk membersihkan buffer/tensor milik request.
+3. Logging aplikasi hanya mencatat `request_id, path, status, latency_ms`. Jangan log body request, kueri, atau base64.
+4. Riwayat hanya ditulis FastAPI (service role): citra sebagai PNG grayscale 8-bit (**tanpa** tag DICOM/EXIF) di bucket privat `cxr-images/<doctor_id>/…` dan hasil di `analysis_records`; dihapus setelah `RETENTION_DAYS`. Akses lewat RLS (pemilik atau superadmin) dan signed URL; jangan pernah membuat bucket publik atau menyimpan DICOM mentah. `inference_audit_logs` tetap metadata teknis saja.
 5. Data STR di `seed.sql` **sintetis**. Jangan pernah memakai nomor STR/SIP atau nama dokter asli.
 
 ### Keamanan
@@ -80,6 +80,7 @@ Jalankan tes yang relevan sebelum menyatakan pekerjaan selesai. Bila ada perinta
 7. Service role key **hanya** dipakai di FastAPI/server, tidak pernah di browser.
 8. Validasi file dengan **magic bytes** + batas ukuran sebelum decode; jangan percaya ekstensi/MIME dari klien.
 9. CORS hanya untuk domain web resmi + `http://localhost:3000`.
+9a. Role `superadmin` hanya dipromosikan lewat SQL (`supabase/snippets/promote_superadmin.sql`); izin admin diperiksa di database (`is_superadmin()`, RPC `admin_set_doctor`), bukan hanya di UI.
 
 ### Kebenaran ML
 10. **Horizontal flip dilarang** di augmentasi (anatomi asimetris; prompt "kanan/kiri"). Konvensi PA/AP: sisi kiri gambar = paru **kanan** pasien.

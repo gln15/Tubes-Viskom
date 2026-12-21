@@ -46,6 +46,51 @@
         "title": "Body_ground_endpoint_api_v1_ground_post",
         "type": "object"
       },
+      "Body_preprocess_endpoint_api_v1_preprocess_post": {
+        "properties": {
+          "image": {
+            "contentMediaType": "application/octet-stream",
+            "description": "CXR: DICOM ≤ 25 MB (atau JPG/PNG ≤ 10 MB)",
+            "format": "binary",
+            "title": "Image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "Body_preprocess_endpoint_api_v1_preprocess_post",
+        "type": "object"
+      },
+      "Body_screen_endpoint_api_v1_screen_post": {
+        "properties": {
+          "confidence_threshold": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence Threshold"
+          },
+          "image": {
+            "contentMediaType": "application/octet-stream",
+            "description": "CXR: JPG/PNG ≤ 10 MB atau DICOM ≤ 25 MB",
+            "format": "binary",
+            "title": "Image",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "Body_screen_endpoint_api_v1_screen_post",
+        "type": "object"
+      },
       "ErrorResponse": {
         "properties": {
           "error_code": {
@@ -173,6 +218,9 @@
             "title": "Input Format",
             "type": "string"
           },
+          "location": {
+            "$ref": "#/components/schemas/Location"
+          },
           "model_version": {
             "title": "Model Version",
             "type": "string"
@@ -192,6 +240,10 @@
             "title": "Prob No Finding",
             "type": "number"
           },
+          "prob_nofind_threshold_used": {
+            "title": "Prob Nofind Threshold Used",
+            "type": "number"
+          },
           "prompt_original_id": {
             "title": "Prompt Original Id",
             "type": "string"
@@ -200,12 +252,26 @@
             "title": "Prompt Translated En",
             "type": "string"
           },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id"
+          },
           "request_id": {
             "title": "Request Id",
             "type": "string"
           },
           "retention_policy": {
-            "const": "zero_retention_purged",
+            "enum": [
+              "zero_retention_purged",
+              "stored"
+            ],
             "title": "Retention Policy",
             "type": "string"
           },
@@ -236,12 +302,14 @@
           "finding_detected",
           "confidence_score",
           "threshold_used",
+          "prob_nofind_threshold_used",
           "class_id",
           "class_name",
           "prob_no_finding",
           "bbox_normalized",
           "bbox_pixels",
           "image_size",
+          "location",
           "input_format",
           "attention_map",
           "grounded_image_base64",
@@ -279,6 +347,191 @@
           "warm"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "Location": {
+        "description": "Zone of the box centre in PATIENT terms (PA/AP: image left = patient right).",
+        "properties": {
+          "side": {
+            "enum": [
+              "right",
+              "left",
+              "central"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "zone": {
+            "enum": [
+              "upper",
+              "mid",
+              "lower"
+            ],
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "side",
+          "zone"
+        ],
+        "title": "Location",
+        "type": "object"
+      },
+      "ScreenFinding": {
+        "properties": {
+          "attention_map": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Attention Map",
+            "type": "array"
+          },
+          "bbox_normalized": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Bbox Normalized",
+            "type": "array"
+          },
+          "class_id": {
+            "title": "Class Id",
+            "type": "integer"
+          },
+          "class_name": {
+            "title": "Class Name",
+            "type": "string"
+          },
+          "confidence_score": {
+            "title": "Confidence Score",
+            "type": "number"
+          },
+          "finding_detected": {
+            "title": "Finding Detected",
+            "type": "boolean"
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location"
+          },
+          "prob_no_finding": {
+            "title": "Prob No Finding",
+            "type": "number"
+          },
+          "prompt_en": {
+            "title": "Prompt En",
+            "type": "string"
+          },
+          "query_class_id": {
+            "title": "Query Class Id",
+            "type": "integer"
+          },
+          "query_class_name": {
+            "title": "Query Class Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query_class_id",
+          "query_class_name",
+          "prompt_en",
+          "finding_detected",
+          "confidence_score",
+          "class_id",
+          "class_name",
+          "prob_no_finding",
+          "bbox_normalized",
+          "location",
+          "attention_map"
+        ],
+        "title": "ScreenFinding",
+        "type": "object"
+      },
+      "ScreenResponse": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "image_size": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Image Size",
+            "type": "array"
+          },
+          "inference_time_ms": {
+            "title": "Inference Time Ms",
+            "type": "integer"
+          },
+          "input_format": {
+            "enum": [
+              "png",
+              "jpeg",
+              "dicom"
+            ],
+            "title": "Input Format",
+            "type": "string"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "prob_nofind_threshold_used": {
+            "title": "Prob Nofind Threshold Used",
+            "type": "number"
+          },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "retention_policy": {
+            "enum": [
+              "zero_retention_purged",
+              "stored"
+            ],
+            "title": "Retention Policy",
+            "type": "string"
+          },
+          "status": {
+            "const": "success",
+            "title": "Status",
+            "type": "string"
+          },
+          "threshold_used": {
+            "title": "Threshold Used",
+            "type": "number"
+          }
+        },
+        "required": [
+          "status",
+          "request_id",
+          "model_version",
+          "threshold_used",
+          "prob_nofind_threshold_used",
+          "image_size",
+          "input_format",
+          "findings",
+          "inference_time_ms",
+          "retention_policy"
+        ],
+        "title": "ScreenResponse",
         "type": "object"
       }
     },
@@ -407,6 +660,230 @@
           }
         ],
         "summary": "Ground Endpoint"
+      }
+    },
+    "/api/v1/preprocess": {
+      "post": {
+        "description": "Konversi DICOM (windowing) ke PNG lossless di memori; dipakai klien untuk pratinjau dan\npermintaan berikutnya agar tidak mengunggah ulang DICOM besar.",
+        "operationId": "preprocess_endpoint_api_v1_preprocess_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preprocess_endpoint_api_v1_preprocess_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "PNG grayscale 8-bit"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preprocess Endpoint"
+      }
+    },
+    "/api/v1/screen": {
+      "post": {
+        "description": "Skrining: grounding ke-14 kelas temuan sekaligus pada satu citra.",
+        "operationId": "screen_endpoint_api_v1_screen_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_screen_endpoint_api_v1_screen_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Screen Endpoint"
       }
     },
     "/health": {

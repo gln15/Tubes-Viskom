@@ -1,4 +1,4 @@
-"""Supabase JWT auth, verified-doctor check, rate limit and audit log (PRD FR-AUTH-04, FR-SEC-04)."""
+"""Supabase JWT auth, verified-doctor check, rate limit, audit log and analysis history (PRD v1.2)."""
 
 from __future__ import annotations
 
@@ -8,10 +8,13 @@ import time
 from collections import defaultdict, deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
+import cv2
 import httpx
 import jwt
+import numpy as np
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -22,6 +25,8 @@ logger = logging.getLogger("thoraxground")
 
 DEV_USER_ID = "00000000-0000-0000-0000-000000000000"
 VERIFIED_CACHE_S = 60.0
+HISTORY_BUCKET = "cxr-images"
+CLEANUP_EVERY_S = 3600.0
 ASYMMETRIC_ALGS = ("ES256", "RS256")
 
 
@@ -67,8 +72,11 @@ class SupabaseAdmin:
         self._http = http or httpx.Client(
             base_url=f"{settings.supabase_url.rstrip('/')}/rest/v1",
             headers={"apikey": key, "Authorization": f"Bearer {key}"},
-            timeout=5.0,
+            timeout=15.0,
         )
+        self._storage = f"{settings.supabase_url.rstrip('/')}/storage/v1"
+        self._retention_days = settings.retention_days
+        self._next_cleanup = 0.0
         self._verified_until: dict[str, float] = {}
         self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="audit")
 
@@ -95,6 +103,59 @@ class SupabaseAdmin:
             ).raise_for_status()
         except httpx.HTTPError as exc:
             logger.warning("audit_failed type=%s", type(exc).__name__)
+
+    def save_analysis(self, record_id: str, gray: np.ndarray, row: dict[str, Any]) -> None:
+        """Store the image (8-bit grayscale PNG: no DICOM tags, no EXIF) and its analysis row, in the
+        background; failures are logged without content and never affect the response."""
+        self._pool.submit(self._save_analysis, record_id, gray, row)
+
+    def _save_analysis(self, record_id: str, gray: np.ndarray, row: dict[str, Any]) -> None:
+        path = f"{row['doctor_id']}/{record_id}.png"
+        try:
+            ok, png = cv2.imencode(".png", gray)
+            if not ok:
+                raise RuntimeError("png encode failed")
+            self._http.post(
+                f"{self._storage}/object/{HISTORY_BUCKET}/{path}",
+                content=png.tobytes(),
+                headers={"Content-Type": "image/png"},
+            ).raise_for_status()
+            self._http.post(
+                "/analysis_records",
+                json={**row, "record_id": record_id, "image_path": path},
+                headers={"Prefer": "return=minimal"},
+            ).raise_for_status()
+        except (httpx.HTTPError, RuntimeError) as exc:
+            logger.warning("history_save_failed type=%s", type(exc).__name__)
+        self._cleanup_if_due()
+
+    def _cleanup_if_due(self) -> None:
+        """Delete records and images older than RETENTION_DAYS, at most once an hour (runs in the pool).
+
+        shortcut: deletes up to 200 records per run; enough for a prototype, use a scheduled job at scale.
+        """
+        if self._retention_days <= 0 or time.monotonic() < self._next_cleanup:
+            return
+        self._next_cleanup = time.monotonic() + CLEANUP_EVERY_S
+        cutoff = (datetime.now(UTC) - timedelta(days=self._retention_days)).isoformat()
+        try:
+            old = self._http.get(
+                "/analysis_records",
+                params={"created_at": f"lt.{cutoff}", "select": "record_id,image_path", "limit": "200"},
+            )
+            old.raise_for_status()
+            rows = old.json()
+            if not rows:
+                return
+            self._http.request(
+                "DELETE",
+                f"{self._storage}/object/{HISTORY_BUCKET}",
+                json={"prefixes": [r["image_path"] for r in rows]},
+            ).raise_for_status()
+            ids = ",".join(r["record_id"] for r in rows)
+            self._http.delete("/analysis_records", params={"record_id": f"in.({ids})"}).raise_for_status()
+        except httpx.HTTPError as exc:
+            logger.warning("history_cleanup_failed type=%s", type(exc).__name__)
 
 
 class RateLimiter:

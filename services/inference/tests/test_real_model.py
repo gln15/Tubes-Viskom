@@ -79,3 +79,27 @@ def test_real_png_jpeg(real_client, ext):
         data={"prompt": "kardiomegali"},
     )
     assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.parametrize("name", ["foto_uji1.dicom", "foto_uji2.dicom"])
+def test_real_preprocess_then_screen(real_client, name):
+    path = SAMPLES / name
+    if not path.exists():
+        pytest.skip(f"sample not found: {path}")
+    png = real_client.post("/api/v1/preprocess", files={"image": (name, path.read_bytes())})
+    assert png.status_code == 200, png.text
+    body = real_client.post("/api/v1/screen", files={"image": ("x.png", png.content)}).json()
+    assert len(body["findings"]) == 14
+    # The batched screening row equals a single query with the same English phrase.
+    single = real_client.post(
+        "/api/v1/ground", files={"image": ("x.png", png.content)}, data={"prompt": "efusi pleura"}
+    ).json()
+    if single["prompt_translated_en"] == "pleural effusion":
+        assert abs(body["findings"][10]["confidence_score"] - single["confidence_score"]) < 1e-3
+    print(
+        name,
+        f"dicom {path.stat().st_size // 1024} KB -> png {len(png.content) // 1024} KB,",
+        f"screen {body['inference_time_ms']} ms, ground {single['inference_time_ms']} ms,",
+        f"thr {body['threshold_used']}",
+        [(f["query_class_name"], f["confidence_score"], f["finding_detected"]) for f in body["findings"]],
+    )

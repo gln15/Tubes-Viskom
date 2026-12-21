@@ -1,6 +1,9 @@
 import type { components } from "./schema";
 
 export type GroundResult = components["schemas"]["GroundResponse"];
+export type ScreenResult = components["schemas"]["ScreenResponse"];
+export type ScreenFinding = components["schemas"]["ScreenFinding"];
+export type Location = components["schemas"]["Location"];
 
 // PRD §8.6 codes, plus client-side NETWORK / ABORTED.
 export type ApiErrorCode =
@@ -44,9 +47,8 @@ export class ApiClientError extends Error {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
-type GroundArgs = {
+type RequestArgs = {
   file: File;
-  prompt: string;
   getToken: () => Promise<string | null>;
   refreshToken: () => Promise<string | null>;
   signal: AbortSignal;
@@ -62,17 +64,17 @@ async function toError(res: Response): Promise<ApiClientError> {
 }
 
 /** POST the image straight to the inference API (not through Next.js); retries once after a 401. */
-export async function groundImage(args: GroundArgs): Promise<GroundResult> {
-  const { file, prompt, signal, timeoutMs = 60_000, baseUrl = API_BASE } = args;
+async function postImage(path: string, args: RequestArgs, fields: Record<string, string> = {}): Promise<Response> {
+  const { file, signal, timeoutMs = 60_000, baseUrl = API_BASE } = args;
   const timeout = AbortSignal.timeout(timeoutMs);
   const combined = AbortSignal.any([signal, timeout]);
 
   const send = async (token: string | null) => {
     const form = new FormData();
     form.append("image", file);
-    form.append("prompt", prompt.trim());
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
     try {
-      return await fetch(`${baseUrl}/api/v1/ground`, {
+      return await fetch(`${baseUrl}${path}`, {
         method: "POST",
         body: form,
         headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -91,7 +93,21 @@ export async function groundImage(args: GroundArgs): Promise<GroundResult> {
     if (fresh) res = await send(fresh);
   }
   if (!res.ok) throw await toError(res);
-  return (await res.json()) as GroundResult;
+  return res;
+}
+
+export async function groundImage(args: RequestArgs & { prompt: string }): Promise<GroundResult> {
+  return (await (await postImage("/api/v1/ground", args, { prompt: args.prompt.trim() })).json()) as GroundResult;
+}
+
+/** All 14 finding classes in one request. */
+export async function screenImage(args: RequestArgs): Promise<ScreenResult> {
+  return (await (await postImage("/api/v1/screen", args)).json()) as ScreenResult;
+}
+
+/** DICOM -> lossless 8-bit PNG, decoded on the server in memory; nothing is stored. */
+export async function preprocessImage(args: RequestArgs): Promise<Blob> {
+  return (await postImage("/api/v1/preprocess", args)).blob();
 }
 
 /** null when the server is unreachable; Cloud Run holds the request open during a cold start. */

@@ -21,6 +21,13 @@ class ErrorResponse(BaseModel):
     request_id: str | None
 
 
+class Location(BaseModel):
+    """Zone of the box centre in PATIENT terms (PA/AP: image left = patient right)."""
+
+    side: Literal["right", "left", "central"]
+    zone: Literal["upper", "mid", "lower"]
+
+
 class GroundResponse(BaseModel):
     status: Literal["success"]
     request_id: str
@@ -30,12 +37,14 @@ class GroundResponse(BaseModel):
     finding_detected: bool
     confidence_score: float
     threshold_used: float
+    prob_nofind_threshold_used: float  # finding_detected also needs prob_no_finding below this
     class_id: int
     class_name: str
     prob_no_finding: float
     bbox_normalized: list[float]  # [x1, y1, x2, y2] in [0, 1], relative to the original image
     bbox_pixels: list[int]  # [x1, y1, x2, y2] in original-image pixels
     image_size: list[int]  # [width, height]
+    location: Location
     input_format: Literal["png", "jpeg", "dicom"]
     attention_map: list[list[float]] | None
     grounded_image_base64: str | None
@@ -43,4 +52,35 @@ class GroundResponse(BaseModel):
     preview_image_base64: str | None = None
     warnings: list[Literal["QUERY_OUT_OF_VOCAB"]]
     inference_time_ms: int
-    retention_policy: Literal["zero_retention_purged"]
+    # "stored": image + result saved to the history (PRD v1.2); record_id lets the doctor attach notes.
+    retention_policy: Literal["zero_retention_purged", "stored"]
+    record_id: str | None = None
+
+
+class ScreenFinding(BaseModel):
+    query_class_id: int  # the finding class that was asked for
+    query_class_name: str
+    prompt_en: str
+    finding_detected: bool
+    confidence_score: float
+    class_id: int  # the class the model predicts for this phrase
+    class_name: str
+    prob_no_finding: float
+    bbox_normalized: list[float]
+    location: Location
+    attention_map: list[list[float]]
+
+
+class ScreenResponse(BaseModel):
+    status: Literal["success"]
+    request_id: str
+    model_version: str
+    threshold_used: float
+    prob_nofind_threshold_used: float
+    image_size: list[int]  # [width, height]
+    input_format: Literal["png", "jpeg", "dicom"]
+    findings: list[ScreenFinding]  # one per finding class (14), in class-id order
+    inference_time_ms: int
+    # "stored": image + result saved to the history (PRD v1.2); record_id lets the doctor attach notes.
+    retention_policy: Literal["zero_retention_purged", "stored"]
+    record_id: str | None = None

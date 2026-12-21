@@ -20,52 +20,12 @@ from sklearn.model_selection import train_test_split
 from torch.utils.data import Dataset, WeightedRandomSampler
 
 from thoraxground.inference import dicom_to_windowed_uint8
-from thoraxground.model import ID2CLASS
+from thoraxground.model import CENTRAL_CLASSES, CLINICAL_SYNONYMS, ID2CLASS, box_zone
 
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)[:, None, None]
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)[:, None, None]
 NO_FINDING = 14
 ABNORMAL_IDS = set(range(14))
-
-CLINICAL_SYNONYMS: dict[int, list[str]] = {
-    0: ["aortic enlargement", "enlarged aortic knob", "prominent aortic arch", "dilated thoracic aorta"],
-    1: ["atelectasis", "pulmonary atelectasis", "lung volume loss", "subsegmental lung collapse"],
-    2: ["calcification", "calcified lesion", "pulmonary calcification", "dense calcific opacity"],
-    3: ["cardiomegaly", "enlarged cardiac silhouette", "heart enlargement", "increased cardiothoracic ratio"],
-    4: ["consolidation", "pulmonary consolidation", "airspace consolidation", "dense parenchymal opacity"],
-    5: [
-        "interstitial lung disease",
-        "ILD",
-        "reticular interstitial markings",
-        "diffuse interstitial abnormality",
-    ],
-    6: ["infiltration", "pulmonary infiltrate", "patchy lung infiltration", "airspace infiltrate"],
-    7: ["lung opacity", "pulmonary opacity", "hazy parenchymal opacity", "focal lung haziness"],
-    8: ["nodule or mass", "pulmonary nodule", "focal lung mass", "circumscribed pulmonary lesion"],
-    9: [
-        "other thoracic lesion",
-        "focal chest abnormality",
-        "suspicious pulmonary lesion",
-        "abnormal thoracic shadow",
-    ],
-    10: [
-        "pleural effusion",
-        "fluid in pleural space",
-        "blunting of costophrenic angle",
-        "pleural fluid collection",
-    ],
-    11: ["pleural thickening", "thickened pleura", "apical pleural thickening", "pleural plaque"],
-    12: ["pneumothorax", "collapsed lung", "air in pleural space", "visible visceral pleural line"],
-    13: ["pulmonary fibrosis", "lung fibrosis", "fibrotic scarring in lung", "linear fibrotic bands"],
-    14: [
-        "no finding",
-        "normal chest radiograph",
-        "no acute cardiopulmonary abnormality",
-        "clear lung fields",
-    ],
-}
-# Mediastinal/central classes get no left/right lung modifier.
-CENTRAL_CLASSES = {0, 3, 14}
 
 
 # ----------------------------------------------------------------------------- selection & PNGs
@@ -182,10 +142,7 @@ def spatial_phrase(row: dict[str, Any] | pd.Series) -> str:
     """Box centre -> radiological zone. Image left = patient RIGHT lung (PA/AP convention)."""
     if row["class_id"] in CENTRAL_CLASSES or row["has_box"] == 0:
         return ""
-    cx = (row["x_min"] + row["x_max"]) / 2.0
-    cy = (row["y_min"] + row["y_max"]) / 2.0
-    side = "right" if cx < 0.45 else ("left" if cx > 0.55 else "central")
-    zone = "upper" if cy < 0.38 else ("lower" if cy > 0.65 else "mid")
+    side, zone = box_zone((row["x_min"], row["y_min"], row["x_max"], row["y_max"]))
     return (
         f"in the {side} {zone} lung zone" if side != "central" else f"in the central {zone} thoracic region"
     )

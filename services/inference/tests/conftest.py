@@ -17,8 +17,9 @@ from app.main import create_app
 class FakePredictor:
     """Stands in for ThoraxGroundPredictor: same output keys, no model download."""
 
-    def __init__(self) -> None:
+    def __init__(self, calibrated_conf_threshold: float | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.calibrated_conf_threshold = calibrated_conf_threshold
 
     def predict(self, image_source: np.ndarray, prompt_id: str, **kwargs: Any) -> dict[str, Any]:
         self.calls.append({"shape": image_source.shape, "prompt": prompt_id, **kwargs})
@@ -34,8 +35,32 @@ class FakePredictor:
             "image_size": {"width": w, "height": h},
             "bbox_normalized": [0.1, 0.5, 0.4, 0.9],
             "bbox_pixel": [int(0.1 * w), int(0.5 * h), int(0.4 * w), int(0.9 * h)],
+            "location": {"side": "right", "zone": "lower"},
             "attention_map": [[1 / 256] * 16 for _ in range(16)] if kwargs["return_heatmap"] else None,
         }
+
+    def screen(self, image_source: np.ndarray, **kwargs: Any) -> list[dict[str, Any]]:
+        """Class k gets confidence k/14, so the threshold splits the 14 rows predictably."""
+        self.calls.append({"shape": image_source.shape, "screen": True, **kwargs})
+        rows = []
+        for k in range(14):
+            conf = round(k / 14, 4)
+            rows.append(
+                {
+                    "query_class_id": k,
+                    "query_class_name": f"class {k}",
+                    "prompt_en": f"phrase {k}",
+                    "detected": conf >= kwargs["conf_threshold"],
+                    "confidence": conf,
+                    "class_id": k,
+                    "class_name": f"class {k}",
+                    "prob_no_finding": 0.1,
+                    "bbox_normalized": [0.1, 0.5, 0.4, 0.9],
+                    "location": {"side": "right", "zone": "lower"},
+                    "attention_map": [[1 / 256] * 16 for _ in range(16)],
+                }
+            )
+        return rows
 
 
 def cxr_like(h: int = 600, w: int = 500) -> np.ndarray:

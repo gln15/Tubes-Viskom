@@ -43,8 +43,27 @@ class FakeSupabase:
     def __init__(self, status: str = "verified") -> None:
         self.status = status
         self.audits: list[dict[str, Any]] = []
+        self.records: list[dict[str, Any]] = []
+        self.objects: dict[str, bytes] = {}
+        self.old_records: list[dict[str, str]] = []
+        self.deleted: list[str] = []
 
     def handler(self, req: httpx.Request) -> httpx.Response:
+        path = req.url.path
+        if path.startswith("/storage/v1/object/cxr-images/"):
+            self.objects[path.removeprefix("/storage/v1/object/cxr-images/")] = req.content
+            return httpx.Response(200, json={})
+        if path == "/storage/v1/object/cxr-images" and req.method == "DELETE":
+            self.deleted += json.loads(req.content)["prefixes"]
+            return httpx.Response(200, json=[])
+        if path.endswith("/analysis_records"):
+            if req.method == "GET":
+                return httpx.Response(200, json=self.old_records)
+            if req.method == "DELETE":
+                self.deleted.append(req.url.params["record_id"])
+                return httpx.Response(204)
+            self.records.append(json.loads(req.content))
+            return httpx.Response(201)
         if req.method == "GET":
             rows = [{"verification_status": self.status}] if self.status else []
             return httpx.Response(200, json=rows)
@@ -181,3 +200,47 @@ def test_rate_limit_sliding_window():
 def test_missing_supabase_settings_fail_fast(predictor):
     with pytest.raises(RuntimeError), TestClient(create_app(Settings(_env_file=None), predictor=predictor)):
         pass
+
+
+def test_analysis_is_stored_as_png_with_its_result(auth_client):
+    client, fake = auth_client()
+    body = post(client, token()).json()
+    client.app.state.auth.supabase._pool.shutdown(wait=True)
+    assert body["retention_policy"] == "stored" and body["record_id"]
+    path = f"{USER}/{body['record_id']}.png"
+    assert fake.objects[path].startswith(b"\x89PNG")  # grayscale PNG, never the raw upload
+    (row,) = fake.records
+    assert row["record_id"] == body["record_id"] and row["image_path"] == path
+    assert row["doctor_id"] == USER and row["kind"] == "ground" and row["prompt"] == "efusi pleura"
+    assert row["findings"][0]["bbox_normalized"] == [0.1, 0.5, 0.4, 0.9]
+    assert row["threshold_used"] == body["threshold_used"]
+
+
+def test_history_off_keeps_zero_retention(auth_client):
+    client, fake = auth_client(store_history=False)
+    body = post(client, token()).json()
+    client.app.state.auth.supabase._pool.shutdown(wait=True)
+    assert body["retention_policy"] == "zero_retention_purged" and body["record_id"] is None
+    assert not fake.objects and not fake.records
+
+
+def test_screen_is_stored_with_all_findings(auth_client):
+    client, fake = auth_client()
+    body = client.post(
+        "/api/v1/screen",
+        files={"image": ("x.png", encode(cxr_like(), ".png"))},
+        headers={"Authorization": f"Bearer {token()}"},
+    ).json()
+    client.app.state.auth.supabase._pool.shutdown(wait=True)
+    (row,) = fake.records
+    assert row["kind"] == "screen" and row["prompt"] is None
+    assert [f["query_class_id"] for f in row["findings"]] == list(range(14))
+    assert row["finding_detected"] is any(f["finding_detected"] for f in body["findings"])
+
+
+def test_old_history_is_deleted_after_retention(auth_client):
+    client, fake = auth_client(retention_days=30)
+    fake.old_records = [{"record_id": "r-old", "image_path": f"{USER}/r-old.png"}]
+    post(client, token())
+    client.app.state.auth.supabase._pool.shutdown(wait=True)
+    assert fake.deleted == [f"{USER}/r-old.png", "in.(r-old)"]

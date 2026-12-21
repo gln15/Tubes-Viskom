@@ -2,7 +2,7 @@
 
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { DISCLAIMER_TEXT } from "@/lib/constants";
+import { DISCLAIMER_TEXT, RETENTION_DAYS } from "@/lib/constants";
 
 /** Blocking modal shown at the start of every workspace session (FR-WEB-01). Esc does not dismiss it. */
 export function DisclaimerModal({ onAccept }: { onAccept: () => void }) {
@@ -32,7 +32,7 @@ export function DisclaimerModal({ onAccept }: { onAccept: () => void }) {
         </div>
         <p className="mt-4 text-sm leading-relaxed text-fg">{DISCLAIMER_TEXT}</p>
         <p className="mt-3 text-sm text-muted">
-          Citra dan kueri diproses di memori lalu dihapus. Tidak ada yang disimpan di server.
+          Citra (sebagai PNG, tanpa metadata pasien DICOM) dan hasil analisis disimpan di riwayat akun Anda selama {RETENTION_DAYS} hari, lalu dihapus otomatis. Hanya Anda dan superadmin yang dapat melihatnya.
         </p>
         <label className="mt-6 flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
           <input

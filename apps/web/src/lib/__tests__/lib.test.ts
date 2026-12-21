@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiClientError, groundImage } from "../api/client";
 import { CHIPS, DISCLAIMER_TEXT } from "../constants";
-import { bboxToCanvas, exportFileName, exportScale, formatPct, isFindingShown, jet } from "../overlay";
+import { buildAnalysis, describeLocation, fromGround, fromScreen } from "../analysis";
+import { bboxToCanvas, exportFileName, exportScale, focusIndex, formatPct, isFindingShown, jet } from "../overlay";
 import { STR_ERROR_MESSAGES, validateImageFile, validatePrompt, validateRegisterForm } from "../validation";
 import { canSubmit, initialState, workspaceReducer as r } from "../workspace-state";
-import { pngFile, result } from "./fixtures";
+import { pngFile, result, screen } from "./fixtures";
 
 describe("constants", () => {
   it("has the 8 PRD chips in order and the verbatim disclaimer", () => {
@@ -158,10 +159,19 @@ describe("overlay", () => {
     expect(exportScale(800, 600)).toBe(1);
   });
 
-  it("re-evaluates the threshold locally and never shows 'No finding' as a box", () => {
-    expect(isFindingShown(result(), 0.5)).toBe(true);
-    expect(isFindingShown(result(), 0.85)).toBe(false);
-    expect(isFindingShown(result({ class_name: "No finding" }), 0.05)).toBe(false);
+  it("applies the API's rule: threshold, 'No finding' class and prob_no_finding", () => {
+    const rule = (threshold: number) => ({ threshold, nofind: 0.5 });
+    expect(isFindingShown(result(), rule(0.5))).toBe(true);
+    expect(isFindingShown(result(), rule(0.85))).toBe(false);
+    expect(isFindingShown(result({ class_name: "No finding" }), rule(0.05))).toBe(false);
+    expect(isFindingShown(result({ prob_no_finding: 0.6 }), rule(0.05))).toBe(false); // same veto as the API
+  });
+
+  it("focuses the heatmap on the selected finding, else the first shown", () => {
+    const f = fromScreen(screen({ 10: 0.9, 3: 0.6 }));
+    const opts = { rule: { threshold: 0.5, nofind: 0.5 }, showAttention: true, selected: null };
+    expect(focusIndex(f, opts)).toBe(0);
+    expect(focusIndex(f, { ...opts, selected: 5 })).toBe(5);
   });
 
   it("names the export file with a local timestamp", () => {
@@ -178,5 +188,41 @@ describe("formatPct", () => {
   it("uses the Indonesian decimal comma", () => {
     expect(formatPct(0.734)).toBe("73,4%");
     expect(formatPct(0.05)).toBe("5,0%");
+  });
+});
+
+describe("analysis", () => {
+  const rule = { threshold: 0.5, nofind: 0.5 };
+
+  it("sorts screening rows by confidence and labels them in Indonesian", () => {
+    const f = fromScreen(screen({ 10: 0.9, 3: 0.6 }));
+    expect(f.map((x) => x.label).slice(0, 2)).toEqual(["Efusi pleura", "Kardiomegali"]);
+    expect(f).toHaveLength(14);
+  });
+
+  it("describes the location in patient terms", () => {
+    const [effusion, cardio] = fromScreen(screen({ 10: 0.9, 3: 0.6 }));
+    expect(describeLocation(effusion)).toBe("lapang paru kanan zona bawah");
+    expect(describeLocation(cardio)).toBe("regio jantung/mediastinum");
+    expect(describeLocation({ central: false, location: { side: "central", zone: "mid" } })).toBe("regio sentral zona tengah");
+  });
+
+  it("lists suspected and borderline findings for a screening", () => {
+    const text = buildAnalysis({ kind: "screen", findings: fromScreen(screen({ 10: 0.9, 3: 0.6, 1: 0.4 })), rule });
+    expect(text).toContain("Temuan curiga (2):");
+    expect(text).toContain("1. Efusi pleura: lapang paru kanan zona bawah, keyakinan 90,0%.");
+    expect(text).toContain("Mendekati ambang (pertimbangkan evaluasi ulang): Atelektasis (40,0%).");
+    expect(text).not.toMatch(/diagnosis(?! klinis)/i);
+    // Raising the threshold changes the narrative consistently with the boxes.
+    expect(buildAnalysis({ kind: "screen", findings: fromScreen(screen({ 10: 0.9 })), rule: { threshold: 0.95, nofind: 0.5 } })).toContain(
+      "Tidak terdeteksi temuan di atas ambang pada 14 kelas",
+    );
+  });
+
+  it("explains a free query result and its not-found case", () => {
+    const g = (over = {}) => buildAnalysis({ kind: "ground", findings: fromGround(result(over)), rule, prompt: "efusi", promptEn: "effusion" });
+    expect(g()).toContain("Hasil: Efusi pleura terlokalisasi di lapang paru kanan zona bawah, keyakinan 80,0%.");
+    expect(g({ confidence_score: 0.2 })).toContain("di bawah ambang");
+    expect(g({ prob_no_finding: 0.7 })).toContain("model menilai citra tanpa temuan");
   });
 });

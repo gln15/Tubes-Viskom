@@ -20,7 +20,12 @@ import pydicom
 import torch
 from transformers import AutoTokenizer, MarianMTModel, MarianTokenizer
 
-from thoraxground.model import DEFAULT_MODEL_CFG, load_thoraxground_checkpoint
+from thoraxground.model import (
+    CLINICAL_SYNONYMS,
+    DEFAULT_MODEL_CFG,
+    box_zone,
+    load_thoraxground_checkpoint,
+)
 
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)[:, None, None]
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)[:, None, None]
@@ -286,6 +291,66 @@ class ThoraxGroundPredictor:
         img_norm = (img_rgb - IMAGENET_MEAN) / IMAGENET_STD
         return torch.from_numpy(img_norm).unsqueeze(0).to(self.device, non_blocking=True)
 
+    @property
+    def calibrated_conf_threshold(self) -> float | None:
+        """Threshold calibrated on the validation split at training time, if the checkpoint has one."""
+        return self.ckpt_meta.get("calibrated_conf_threshold")
+
+    def _tokenize(self, phrases: list[str]) -> tuple[torch.Tensor, torch.Tensor]:
+        tok = self.tokenizer(
+            phrases,
+            padding="max_length",
+            truncation=True,
+            max_length=MAX_TEXT_LEN,
+            return_tensors="pt",
+        )
+        return (
+            tok["input_ids"].to(self.device, non_blocking=True),
+            tok["attention_mask"].to(self.device, non_blocking=True),
+        )
+
+    def _decode(
+        self,
+        out: tuple[torch.Tensor, ...],
+        i: int,
+        orig_w: int,
+        orig_h: int,
+        conf_threshold: float,
+        prob_nofind_threshold: float,
+        with_heatmap: bool,
+    ) -> dict[str, Any]:
+        """Item i of a batched forward pass -> decision, box and location (one rule for every endpoint)."""
+        p_box, p_conf, p_cls = out[:3]
+        bbox_norm = p_box[i].float().cpu().numpy()
+        conf = float(torch.sigmoid(p_conf[i]).item())
+        probs_cls = torch.softmax(p_cls[i].float(), dim=-1)
+        cls_id = int(probs_cls.argmax().item())
+        prob_no_finding = float(probs_cls[14].item())
+        finding_detected = (
+            (conf >= conf_threshold) and (cls_id != 14) and (prob_no_finding < prob_nofind_threshold)
+        )
+        # The box is always returned (PRD FR-AI-04); it is only drawn when a finding is detected.
+        bbox_norm_list = [round(float(v), 4) for v in bbox_norm]
+        side, zone = box_zone(bbox_norm_list)
+        return {
+            "detected": finding_detected,
+            "status": "ANOMALI TERDETEKSI" if finding_detected else "TIDAK DITEMUKAN",
+            "class_id": cls_id,
+            "class_name": self.id2class[cls_id],
+            "confidence": round(conf, 4),
+            "prob_no_finding": round(prob_no_finding, 4),
+            "image_size": {"width": orig_w, "height": orig_h},
+            "bbox_normalized": bbox_norm_list,
+            "bbox_pixel": [
+                int(bbox_norm[0] * orig_w),
+                int(bbox_norm[1] * orig_h),
+                int(bbox_norm[2] * orig_w),
+                int(bbox_norm[3] * orig_h),
+            ],
+            "location": {"side": side, "zone": zone},
+            "attention_map": np.round(out[3][i].float().cpu().numpy(), 5).tolist() if with_heatmap else None,
+        }
+
     @torch.inference_mode()
     def predict(
         self,
@@ -305,73 +370,59 @@ class ThoraxGroundPredictor:
         img_tensor = self._preprocess_image(orig_gray)
 
         prompt_en = self.translator.translate(prompt_id)
-        tok = self.tokenizer(
-            prompt_en,
-            padding="max_length",
-            truncation=True,
-            max_length=MAX_TEXT_LEN,
-            return_tensors="pt",
-        )
-        input_ids = tok["input_ids"].to(self.device, non_blocking=True)
-        attn_mask = tok["attention_mask"].to(self.device, non_blocking=True)
+        input_ids, attn_mask = self._tokenize([prompt_en])
 
         with torch.amp.autocast("cuda", enabled=self.use_amp):
             out = self.model(img_tensor, input_ids, attn_mask, return_attn=return_heatmap)
 
-        if return_heatmap:
-            p_box, p_conf, p_cls, attn_map = out
-            attn_np = attn_map[0].float().cpu().numpy()
-        else:
-            p_box, p_conf, p_cls = out
-            attn_np = None
-
-        bbox_norm = p_box[0].float().cpu().numpy()
-        conf = float(torch.sigmoid(p_conf[0]).item())
-        probs_cls = torch.softmax(p_cls[0].float(), dim=-1)
-        cls_id = int(probs_cls.argmax().item())
-        prob_no_finding = float(probs_cls[14].item())
-
-        finding_detected = (
-            (conf >= conf_threshold) and (cls_id != 14) and (prob_no_finding < prob_nofind_threshold)
+        result = self._decode(
+            out, 0, orig_w, orig_h, conf_threshold, prob_nofind_threshold, with_heatmap=return_heatmap
         )
-
-        # The box is always returned (PRD FR-AI-04); it is only drawn when a finding is detected.
-        bbox_norm_list = [round(float(v), 4) for v in bbox_norm]
-        bbox_pixel = [
-            int(bbox_norm[0] * orig_w),
-            int(bbox_norm[1] * orig_h),
-            int(bbox_norm[2] * orig_w),
-            int(bbox_norm[3] * orig_h),
-        ]
-        drawn_bbox = bbox_pixel if finding_detected else None
-
-        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-
-        result: dict[str, Any] = {
-            "detected": finding_detected,
-            "status": "ANOMALI TERDETEKSI" if finding_detected else "TIDAK DITEMUKAN",
-            "class_id": cls_id,
-            "class_name": self.id2class[cls_id],
-            "confidence": round(conf, 4),
-            "prob_no_finding": round(prob_no_finding, 4),
-            "prompt_id": prompt_id,
-            "prompt_en": prompt_en,
-            "image_size": {"width": orig_w, "height": orig_h},
-            "bbox_normalized": bbox_norm_list,
-            "bbox_pixel": bbox_pixel,
-            "attention_map": np.round(attn_np, 5).tolist() if attn_np is not None else None,
-            "latency_ms": latency_ms,
-        }
+        result.update(prompt_id=prompt_id, prompt_en=prompt_en)
+        result["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
 
         if return_overlay_bytes:
-            label = f"{self.id2class[cls_id]} ({conf * 100:.1f}%)" if finding_detected else None
-            grounded_bgr = render_grounded_bgr(orig_gray, drawn_bbox, label_txt=label)
-            result["grounded_png_bytes"] = encode_png_bytes(grounded_bgr)
-            if attn_np is not None:
-                heatmap_bgr = render_heatmap_overlay_bgr(orig_gray, attn_np, bbox_pixel=drawn_bbox)
-                result["heatmap_png_bytes"] = encode_png_bytes(heatmap_bgr)
+            drawn_bbox = result["bbox_pixel"] if result["detected"] else None
+            label = f"{result['class_name']} ({result['confidence'] * 100:.1f}%)" if drawn_bbox else None
+            result["grounded_png_bytes"] = encode_png_bytes(
+                render_grounded_bgr(orig_gray, drawn_bbox, label_txt=label)
+            )
+            if result["attention_map"] is not None:
+                attn_np = np.asarray(result["attention_map"], dtype=np.float32)
+                result["heatmap_png_bytes"] = encode_png_bytes(
+                    render_heatmap_overlay_bgr(orig_gray, attn_np, bbox_pixel=drawn_bbox)
+                )
 
         return result
+
+    @torch.inference_mode()
+    def screen(
+        self,
+        image_source: str | Path | bytes | np.ndarray,
+        class_ids: list[int] | None = None,
+        conf_threshold: float = 0.50,
+        prob_nofind_threshold: float = 0.50,
+        filename: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Ground every finding class on one image: the image is encoded once, the phrases in one batch.
+
+        The phrase is the class's canonical English term (the deterministic val/test phrase without a
+        location), so no translation runs.
+        """
+        ids = list(range(14)) if class_ids is None else class_ids
+        orig_gray = load_cxr_grayscale(image_source, filename=filename)
+        orig_h, orig_w = orig_gray.shape[:2]
+        phrases = [CLINICAL_SYNONYMS[c][0] for c in ids]
+        input_ids, attn_mask = self._tokenize(phrases)
+        with torch.amp.autocast("cuda", enabled=self.use_amp):
+            v_feat = self.model.encode_image(self._preprocess_image(orig_gray))
+            out = self.model.ground_features(v_feat, input_ids, attn_mask, return_attn=True)
+        results = []
+        for i, (cid, phrase) in enumerate(zip(ids, phrases, strict=True)):
+            r = self._decode(out, i, orig_w, orig_h, conf_threshold, prob_nofind_threshold, with_heatmap=True)
+            r.update(query_class_id=cid, query_class_name=self.id2class[cid], prompt_en=phrase)
+            results.append(r)
+        return results
 
 
 def _parse_args() -> argparse.Namespace:

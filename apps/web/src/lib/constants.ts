@@ -20,3 +20,28 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_DICOM_BYTES = 25 * 1024 * 1024;
 export const PROMPT_MIN = 3;
 export const PROMPT_MAX = 200;
+
+// Indonesian names of the model's classes (ml/thoraxground/model.py ID2CLASS), by class id.
+export const CLASS_LABELS: readonly string[] = [
+  "Pembesaran aorta",
+  "Atelektasis",
+  "Kalsifikasi",
+  "Kardiomegali",
+  "Konsolidasi",
+  "Penyakit paru interstisial",
+  "Infiltrat",
+  "Opasitas paru",
+  "Nodul/massa",
+  "Lesi lain",
+  "Efusi pleura",
+  "Penebalan pleura",
+  "Pneumotoraks",
+  "Fibrosis paru",
+  "Tidak ada temuan",
+];
+
+// A finding this far below the threshold is listed as "mendekati ambang" in the analysis.
+export const BORDERLINE_MARGIN = 0.15;
+
+// Must match RETENTION_DAYS of the inference API (services/inference/app/config.py).
+export const RETENTION_DAYS = 30;

@@ -39,6 +39,56 @@ ID2CLASS: dict[int, str] = {
 }
 
 
+CLINICAL_SYNONYMS: dict[int, list[str]] = {
+    0: ["aortic enlargement", "enlarged aortic knob", "prominent aortic arch", "dilated thoracic aorta"],
+    1: ["atelectasis", "pulmonary atelectasis", "lung volume loss", "subsegmental lung collapse"],
+    2: ["calcification", "calcified lesion", "pulmonary calcification", "dense calcific opacity"],
+    3: ["cardiomegaly", "enlarged cardiac silhouette", "heart enlargement", "increased cardiothoracic ratio"],
+    4: ["consolidation", "pulmonary consolidation", "airspace consolidation", "dense parenchymal opacity"],
+    5: [
+        "interstitial lung disease",
+        "ILD",
+        "reticular interstitial markings",
+        "diffuse interstitial abnormality",
+    ],
+    6: ["infiltration", "pulmonary infiltrate", "patchy lung infiltration", "airspace infiltrate"],
+    7: ["lung opacity", "pulmonary opacity", "hazy parenchymal opacity", "focal lung haziness"],
+    8: ["nodule or mass", "pulmonary nodule", "focal lung mass", "circumscribed pulmonary lesion"],
+    9: [
+        "other thoracic lesion",
+        "focal chest abnormality",
+        "suspicious pulmonary lesion",
+        "abnormal thoracic shadow",
+    ],
+    10: [
+        "pleural effusion",
+        "fluid in pleural space",
+        "blunting of costophrenic angle",
+        "pleural fluid collection",
+    ],
+    11: ["pleural thickening", "thickened pleura", "apical pleural thickening", "pleural plaque"],
+    12: ["pneumothorax", "collapsed lung", "air in pleural space", "visible visceral pleural line"],
+    13: ["pulmonary fibrosis", "lung fibrosis", "fibrotic scarring in lung", "linear fibrotic bands"],
+    14: [
+        "no finding",
+        "normal chest radiograph",
+        "no acute cardiopulmonary abnormality",
+        "clear lung fields",
+    ],
+}
+# Mediastinal/central classes get no left/right lung modifier.
+CENTRAL_CLASSES = {0, 3, 14}
+
+
+def box_zone(bbox: tuple[float, float, float, float] | list[float]) -> tuple[str, str]:
+    """(side, zone) of a normalized xyxy box centre, in PATIENT terms: image left = patient right."""
+    x1, y1, x2, y2 = bbox
+    cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    side = "right" if cx < 0.45 else ("left" if cx > 0.55 else "central")
+    zone = "upper" if cy < 0.38 else ("lower" if cy > 0.65 else "mid")
+    return side, zone
+
+
 def build_2d_sincos_pos_embed(h: int, w: int, dim: int, device: torch.device) -> torch.Tensor:
     """Create 2D Sine-Cosine Positional Encoding of shape [1, H*W, dim]."""
     if dim % 4 != 0:
@@ -187,6 +237,10 @@ class ThoraxGroundModel(nn.Module):
             self._grid_cache[key] = grids
         return grids
 
+    def encode_image(self, pixel_values: torch.Tensor) -> torch.Tensor:
+        """Visual branch: [B, 3, 512, 512] -> [B, 512, 16, 16]."""
+        return self.vision_proj(self.vision_encoder(pixel_values))
+
     def forward(
         self,
         pixel_values: torch.Tensor,
@@ -194,8 +248,18 @@ class ThoraxGroundModel(nn.Module):
         attention_mask: torch.Tensor,
         return_attn: bool = False,
     ) -> tuple[torch.Tensor, ...]:
-        # Visual branch: [B, 3, 512, 512] -> [B, 512, 16, 16]
-        v_feat = self.vision_proj(self.vision_encoder(pixel_values))
+        return self.ground_features(self.encode_image(pixel_values), input_ids, attention_mask, return_attn)
+
+    def ground_features(
+        self,
+        v_feat: torch.Tensor,
+        input_ids: torch.Tensor,
+        attention_mask: torch.Tensor,
+        return_attn: bool = False,
+    ) -> tuple[torch.Tensor, ...]:
+        """Fusion + heads on encoded image features. One image ([1, ...]) is shared by every phrase."""
+        if v_feat.shape[0] == 1 and input_ids.shape[0] > 1:
+            v_feat = v_feat.expand(input_ids.shape[0], -1, -1, -1)
         b, d, h, w = v_feat.shape
         pos_2d = self._get_pos_embed(h, w, d, v_feat.device).to(dtype=v_feat.dtype)
         v_tokens = v_feat.flatten(2).transpose(1, 2) + pos_2d  # [B, 256, 512]
@@ -282,6 +346,7 @@ def load_thoraxground_checkpoint(
             "epoch": ckpt.get("epoch"),
             "best_score": ckpt.get("best_score"),
             "val_metrics": ckpt.get("val_metrics"),
+            "calibrated_conf_threshold": ckpt.get("calibrated_conf_threshold"),
         }
     else:
         state_dict = ckpt

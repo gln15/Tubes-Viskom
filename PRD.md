@@ -5,7 +5,7 @@
 | Atribut | Keterangan |
 |---|---|
 | Document ID | PRD-THX-001 |
-| Versi | **v1.1 — Revisi selaras rubrik tubes** (menggantikan v1.0 `.docx`) |
+| Versi | **v1.2 — Revisi masukan dosen** (skrining, analisis, ekspor, riwayat, role); menggantikan v1.1 |
 | Status | In Review |
 | Kelompok | Konpolusi — Sendy Dwi Wijaya, Glen David Hadiono |
 | Mata kuliah | Computer Vision (elective) — Final Project, track **Visual Grounding** |
@@ -15,6 +15,19 @@
 > **Catatan klinis.** ThoraxGround adalah alat bantu skrining/edukasi (Clinical Decision Support), **bukan** alat diagnosis, dan tidak menggantikan pembacaan Dokter Spesialis Radiologi. Proyek ini adalah prototipe akademik, bukan perangkat medis bersertifikat.
 
 ---
+
+## 0a. Ringkasan revisi v1.1 → v1.2 (masukan dosen, 21/12/2026)
+
+Masukan dosen: aplikasi kurang berguna bagi dokter karena fiturnya minim. Keputusan tim pada revisi ini **mengganti prinsip zero-retention** v1.1 dengan riwayat tersimpan berbatas waktu.
+
+| # | Masukan / masalah | Perubahan di v1.2 | Bagian |
+|---|---|---|---|
+| R15 | Dokter harus tahu dulu apa yang dicari; satu kueri per analisis. | **Skrining semua temuan**: 14 kelas sekaligus (`POST /api/v1/screen`), citra di-encode sekali dan frasa diproses dalam satu batch, sehingga latensinya setara satu kueri. | FR-AI-08, FR-WEB-11 |
+| R16 | Hasil hanya kotak tanpa penjelasan. | **Deskripsi lokasi** dalam istilah pasien (konvensi PA: kiri citra = kanan pasien) dan **draf analisis** naratif yang bisa diedit dokter. | FR-AI-09, FR-WEB-12 |
+| R17 | Hasil tidak bisa dibawa ke rekam medis. | **Ekspor laporan PDF** (citra + tabel temuan + analysis + disclaimer), salin teks, dan PNG. | FR-WEB-13 |
+| R18 | DICOM diunggah ulang (≤ 25 MB) di setiap kueri. | **Praproses DICOM → PNG** sekali (`POST /api/v1/preprocess`, lossless, piksel identik); kueri berikutnya mengunggah PNG. | FR-WEB-03 |
+| R19 | Ambang tidak konsisten: PRD 0,30, API 0,50, kalibrasi validation 0,70, dan slider klien mengabaikan `prob_no_finding`. | Satu sumber ambang: nilai terkalibrasi di checkpoint (fallback `DEFAULT_THRESHOLD`), dipakai semua endpoint; respons menyertakan kedua ambang dan klien memakai aturan yang sama untuk kotak, daftar, analisis, dan ekspor. | FR-AI-04 |
+| R20 | Tidak ada riwayat, log, maupun peran pengguna. | **Riwayat analisis** (citra PNG + hasil, bucket privat, hapus otomatis setelah `RETENTION_DAYS`), **log aktivitas** (masuk, keluar, analisis, ubah akun), dan **role** `doctor`/`superadmin` dengan RLS. | FR-SEC-01–03, FR-AUTH-06, §8.4 |
 
 ## 0. Ringkasan revisi v1.0 → v1.1
 
@@ -53,7 +66,7 @@ Revisi ini mempertahankan ide inti v1.0 (grounding Bahasa Indonesia, DenseNet-12
 | Pointing game | Benar bila titik pusat bbox prediksi jatuh di dalam salah satu bbox GT. |
 | STR / SIP | Surat Tanda Registrasi (KKI) / Surat Izin Praktik dokter. |
 | Mock registry | Tabel whitelist STR **sintetis** di Supabase untuk simulasi verifikasi. |
-| Zero-retention | Citra dan kueri hanya diproses di memori dan tidak pernah disimpan permanen. |
+| Zero-retention | (v1.1) Citra dan kueri hanya diproses di memori. **Diganti di v1.2** oleh riwayat berbatas waktu: citra PNG (tanpa metadata DICOM) + hasil disimpan `RETENTION_DAYS` hari. |
 | WBF | *Weighted Boxes Fusion*, penggabungan kotak dari beberapa anotator menjadi satu konsensus. |
 
 ---
@@ -127,7 +140,8 @@ Target model adalah **hipotesis awal**. Target dikunci ulang di akhir M1 setelah
 | **Must** | Translasi lokal ID→EN (glosarium + opus-mt-id-en) | |
 | **Must** | Web app: unggah JPG/PNG, kueri bebas + chip, tampilan side-by-side, skor, unduh PNG, status "tidak ditemukan" | |
 | **Must** | FastAPI inference service + Docker, berjalan lokal dan di Cloud Run (CPU) | Syarat aplikasi *runnable*. |
-| **Must** | Zero-retention + audit log teknis minimal | |
+| **Must** | Riwayat analisis berbatas waktu + log aktivitas + audit log teknis (v1.2) | Menggantikan zero-retention v1.1. |
+| **Must** | Skrining 14 temuan, deskripsi lokasi, draf analisis, ekspor laporan PDF (v1.2) | Masukan dosen. |
 | **Must** | Auth Supabase + verifikasi mock STR + disclaimer | Data STR seluruhnya **sintetis**. |
 | **Must** | Error handling input: format, ukuran, file korup, bukan CXR, kueri kosong/terlalu panjang | Syarat rubrik. |
 | Should | Cloud Run **GPU** (NVIDIA L4) | Bergantung kuota; fallback ke CPU. |
@@ -135,7 +149,7 @@ Target model adalah **hipotesis awal**. Target dikunci ulang di akhir M1 setelah
 | Should | Slider ambang confidence (dirender ulang di klien tanpa inferensi ulang) | |
 | Could | Unggah DICOM (.dcm) dengan windowing di memori (pydicom) | Hanya setelah semua Must lolos E2E. |
 | Could | Top-k kotak (k ≤ 3) untuk temuan multipel | Lihat batasan §6.3. |
-| Won't (v1) | Integrasi PACS/SIMRS/SatuSehat/API KKI resmi; riwayat pasien; CT/MRI; proyeksi lateral | |
+| Won't (v1) | Integrasi PACS/SIMRS/SatuSehat/API KKI resmi; rekam medis per pasien; CT/MRI; proyeksi lateral | Riwayat v1.2 per dokter, bukan per pasien. |
 
 ---
 
@@ -177,6 +191,7 @@ UX: modal dengan checkbox "Saya memahami dan menyetujui" sebelum tombol analisis
 | FR-AUTH-02 | Validasi STR (pola + mock registry) | Must | Regex pola STR yang dikonfigurasi (default 16 digit numerik) **dan** ada di `mock_str_registry` dengan `is_active = true` dan `valid_until ≥ today`. Pengecekan dijalankan di server (RPC `security definer` atau route server), bukan di klien. STR yang sudah dipakai akun lain ditolak. Pesan error informatif. |
 | FR-AUTH-03 | Login & sesi | Must | Supabase Auth email+password; sesi disimpan di cookie HTTP-only melalui `@supabase/ssr`. |
 | FR-AUTH-04 | Proteksi halaman & API | Must | `/workspace` tanpa sesi dialihkan ke `/login`. FastAPI memverifikasi JWT Supabase via **JWKS** (fallback: legacy JWT secret) dan menolak tanpa token dengan 401, serta profil belum terverifikasi dengan 403. |
+| FR-AUTH-06 | Role (v1.2) | Must | `doctor_profiles.role ∈ {doctor, superadmin}`. Superadmin: melihat semua riwayat dan log, mengaktifkan/menonaktifkan dokter dan mengubah role lewat RPC `admin_set_doctor` (tidak bisa mengubah akunnya sendiri). Superadmin pertama dipromosikan lewat SQL, tidak lewat aplikasi. |
 | FR-AUTH-05 | Header profil & logout | Should | Menampilkan nama, RS, badge "STR Terverifikasi". Logout mencabut sesi dan mengosongkan state citra di browser. |
 
 **FR-WEB — Antarmuka web (Next.js)**
@@ -192,7 +207,11 @@ UX: modal dengan checkbox "Saya memahami dan menyetujui" sebelum tombol analisis
 | FR-WEB-07 | Unduh PNG & reset | Must | Unduh dari canvas: `thoraxground_result_<timestamp>.png`, dengan teks disclaimer kecil tertanam di gambar. "Analisis Baru" mengosongkan state. |
 | FR-WEB-08 | Status server & error | Must | Indikator "server sedang dipanaskan" untuk cold start; pesan per kode error (§8.6); tombol "Coba lagi". |
 | FR-WEB-09 | Overlay heatmap atensi | Should | Toggle untuk menampilkan peta atensi 16×16 (di-upsample) dengan transparansi. |
-| FR-WEB-10 | Slider ambang confidence | Should | Mengubah tampilan kotak/status secara lokal tanpa request ulang. |
+| FR-WEB-10 | Slider ambang confidence | Should | Mengubah tampilan kotak/status secara lokal tanpa request ulang, dengan aturan yang sama dengan API (termasuk `prob_no_finding`); satu ambang untuk kotak, daftar, analisis, dan ekspor. |
+| FR-WEB-11 | Skrining semua temuan (v1.2) | Must | Satu tombol; daftar 14 kelas diurutkan menurut keyakinan, temuan di atas ambang bernomor sama dengan kotaknya; klik baris menyorot kotak dan peta atensinya. |
+| FR-WEB-12 | Draf analisis (v1.2) | Must | Teks naratif dari hasil (temuan curiga + lokasi, temuan mendekati ambang, kesan); dapat diedit, disalin, dan disimpan ke riwayat. Tidak memakai kata "diagnosis". |
+| FR-WEB-13 | Ekspor laporan (v1.2) | Must | Laporan A4 via dialog cetak browser (simpan sebagai PDF): citra + kotak, tabel temuan, analisis, disclaimer lengkap. |
+| FR-WEB-14 | Riwayat & admin (v1.2) | Must | `/riwayat`: daftar dan detail analisis tersimpan. `/admin` (superadmin): akun dokter dan log aktivitas dengan filter. |
 
 **FR-AI — Translasi & grounding engine**
 
@@ -201,19 +220,22 @@ UX: modal dengan checkbox "Saya memahami dan menyetujui" sebelum tombol analisis
 | FR-AI-01 | Translasi lokal ID→EN | Must | Urutan: normalisasi teks → **glosarium medis pre-mapping** (istilah dikunci sebelum MT) → opus-mt-id-en → glosarium post-mapping. Semua berjalan di container, offline. |
 | FR-AI-02 | Inferensi dual-encoder + fusion | Must | Sesuai §6.4; keluaran `bbox [x1,y1,x2,y2]` ternormalisasi, `confidence ∈ [0,1]`, dan peta atensi 16×16. |
 | FR-AI-03 | Pemetaan koordinat | Must | Bbox dipetakan balik dari ruang letterbox 512 ke piksel asli (membalik padding + skala), diuji unit. |
-| FR-AI-04 | Low-confidence | Must | `confidence < threshold` (default 0,30, dikalibrasi di validation) menghasilkan `finding_detected = false`; bbox tetap dikirim untuk debugging tetapi tidak digambar secara default. |
+| FR-AI-04 | Low-confidence | Must | `finding_detected = confidence ≥ threshold ∧ kelas ≠ No finding ∧ prob_no_finding < 0,50`. Default `threshold` = nilai yang dikalibrasi di validation dan disimpan di checkpoint (`calibrated_conf_threshold`), fallback env `DEFAULT_THRESHOLD`/0,50 bila checkpoint tidak memilikinya. bbox tetap dikirim tetapi tidak digambar. |
 | FR-AI-05 | Transparansi terjemahan | Should | Respons menyertakan `prompt_translated_en`, ditampilkan di UI. |
 | FR-AI-06 | CXR sanity guard | Must | Menolak dengan 422 `NOT_CHEST_XRAY` bila citra jelas bukan CXR: heuristik (mayoritas piksel grayscale, rasio aspek 0,6–1,6, resolusi ≥ 256 px). Could: klasifier kecil CXR vs non-CXR. |
+| FR-AI-08 | Skrining (v1.2) | Must | `POST /api/v1/screen`: frasa kanonik 14 kelas (tanpa terjemahan), DenseNet dijalankan sekali, fusion dalam satu batch; hasil identik dengan kueri tunggal berfrasa sama (diuji). |
+| FR-AI-09 | Lokasi (v1.2) | Must | `location {side, zone}` dari pusat bbox dengan ambang yang sama dengan frasa training (`box_zone` di `ml/thoraxground/model.py`). |
 | FR-AI-07 | Kueri di luar kosakata | Should | Bila terjemahan tidak memuat satu pun istilah temuan yang dikenal glosarium, respons menyertakan `warning: "QUERY_OUT_OF_VOCAB"` dan UI menyarankan chip. |
 
 **FR-SEC — Privasi & audit**
 
 | ID | Kebutuhan | Prioritas | Kriteria penerimaan |
 |---|---|---|---|
-| FR-SEC-01 | Proses in-memory | Must | Unggahan dibaca ke `bytes`/`np.ndarray`; **dilarang** menulis ke disk, `/tmp`, bucket, atau log. `UploadFile` dibaca penuh lalu ditutup; batas ukuran dicek sebelum decode. |
+| FR-SEC-01 | Proses in-memory | Must | Unggahan dibaca ke `bytes`/`np.ndarray`; **dilarang** menulis ke disk, `/tmp`, atau log. `UploadFile` dibaca penuh lalu ditutup; batas ukuran dicek sebelum decode. Satu-satunya penyimpanan adalah riwayat (FR-SEC-03). |
 | FR-SEC-02 | Purge pasca-inferensi | Must | Blok `try/finally` menghapus referensi buffer/tensor; `torch.cuda.empty_cache()` hanya bila GPU. |
-| FR-SEC-03 | Tanpa riwayat | Must | Tidak ada tabel/kolom untuk citra, kueri, atau hasil; tidak ada halaman riwayat. |
+| FR-SEC-03 | Riwayat berbatas waktu (v1.2) | Must | Setelah analisis sukses, FastAPI (service role) menyimpan citra sebagai PNG grayscale 8-bit (tanpa tag DICOM/EXIF) ke bucket privat `cxr-images/<doctor_id>/<record_id>.png` dan barisnya ke `analysis_records` (kueri, hasil per temuan, ambang). RLS: dokter hanya miliknya, superadmin semua; citra dibuka lewat *signed URL* 10 menit. Dihapus otomatis setelah `RETENTION_DAYS` (default 30). `STORE_HISTORY=false` mengembalikan perilaku zero-retention. |
 | FR-SEC-04 | Audit log minimal | Must | `inference_audit_logs`: `doctor_id, request_timestamp, http_status, latency_ms, model_version, input_format, finding_detected`. Tanpa kueri dan tanpa data pasien. |
+| FR-SEC-06 | Log aktivitas (v1.2) | Must | `activity_logs`: masuk/keluar (dicatat server web dengan sesi pengguna), analisis (trigger dari `analysis_records`), ubah akun (RPC admin). Superadmin melihat semuanya di `/admin`. |
 | FR-SEC-05 | Log aplikasi bersih | Must | Middleware logging hanya mencatat `request_id, path, status, latency`; body request tidak pernah di-log. |
 
 ### 5.5 Quick-prompt chips (direvisi — semua punya data latih)
@@ -239,7 +261,8 @@ UX: modal dengan checkbox "Saya memahami dan menyetujui" sebelum tombol analisis
 | US-02 | Sebagai dokter jaga, saya ingin memakai chip atau kueri Bahasa Indonesia. | Terjemahan EN tampil dan konsisten dengan glosarium. |
 | US-03 | Sebagai dokter IGD, saya ingin melihat asli vs hasil berdampingan dengan skor. | Hasil < 3 s (warm GPU); unduh PNG berfungsi. |
 | US-04 | Sebagai dokter, saya ingin sistem jujur bila temuan tidak ada. | Citra normal + kueri "pneumotoraks" menghasilkan status "tidak ditemukan", bukan kotak palsu. |
-| US-05 | Sebagai dokter yang menjaga rahasia pasien, saya ingin citra langsung dihapus. | Audit membuktikan 0 file tersimpan; audit log tanpa data klinis. |
+| US-05 | Sebagai dokter, saya ingin membuka kembali analisis sebelumnya tanpa membocorkan data pasien. | Riwayat hanya bisa dibuka pemiliknya dan superadmin (RLS + signed URL); tanpa metadata DICOM; terhapus setelah masa simpan. |
+| US-07 | Sebagai superadmin, saya ingin memantau aktivitas dan mengelola akun dokter. | Log masuk/keluar/analisis terlihat; dokter dapat dinonaktifkan dan langsung ditolak API (≤ 60 s cache). |
 | US-06 | Sebagai pengguna, saya ingin diberi tahu bila salah unggah (bukan CXR / file rusak). | Pesan error spesifik, bukan crash. |
 
 ---
@@ -451,7 +474,11 @@ erDiagram
 |---|---|
 | `mock_str_registry` | RLS aktif, **tanpa** policy SELECT untuk `anon`/`authenticated`; diakses hanya lewat fungsi `verify_str(str text)` `security definer` yang mengembalikan boolean. Seed **sintetis** (bukan STR dokter asli). |
 | `doctor_profiles` | SELECT/UPDATE hanya `auth.uid() = user_id`; INSERT lewat fungsi registrasi terverifikasi. |
-| `inference_audit_logs` | INSERT hanya service role (FastAPI); dokter boleh SELECT baris miliknya (opsional). |
+| `inference_audit_logs` | INSERT hanya service role (FastAPI); dokter SELECT baris miliknya, superadmin semua (v1.2). |
+| `doctor_profiles.role` (v1.2) | `doctor` (default) atau `superadmin`; diubah hanya lewat RPC `admin_set_doctor` (superadmin, bukan akun sendiri). |
+| `analysis_records` (v1.2) | `record_id, doctor_id, created_at, kind (ground/screen), prompt, prompt_en, image_path, image_width/height, input_format, model_version, threshold_used, prob_nofind_threshold_used, finding_detected, findings jsonb, notes`. INSERT hanya service role; SELECT pemilik atau superadmin; pemilik hanya boleh UPDATE `notes`. |
+| `activity_logs` (v1.2) | `user_id, event (login/logout/analysis/admin_update), created_at, detail jsonb`. Pengguna INSERT login/logout miliknya; `analysis` dari trigger, `admin_update` dari RPC. SELECT pemilik atau superadmin. |
+| Storage `cxr-images` (v1.2) | Bucket privat, hanya `image/png`; baca bila folder = `auth.uid()` atau superadmin; tulis hanya service role. |
 
 Migrasi SQL disimpan di `supabase/migrations/` dan seed di `supabase/seed.sql`.
 
@@ -461,6 +488,10 @@ Migrasi SQL disimpan di `supabase/migrations/` dan seed di `supabase/seed.sql`.
 |---|---|---|---|
 | `GET /health` | Publik | — | `{status, cuda_available, model_version, warm}` |
 | `POST /api/v1/ground` | Bearer JWT Supabase | `multipart/form-data`: `image` (JPG/PNG ≤ 10 MB; DCM ≤ 25 MB bila aktif), `prompt` (3–200 char), `confidence_threshold` (float opsional), `return_image` (bool, default `false`), `return_attention` (bool, default `true`) | JSON di bawah |
+| `POST /api/v1/screen` (v1.2) | Bearer JWT Supabase | `image`, `confidence_threshold` (opsional) | `{threshold_used, prob_nofind_threshold_used, image_size, input_format, findings[14], record_id, …}` |
+| `POST /api/v1/preprocess` (v1.2) | Bearer JWT Supabase | `image` (DICOM/JPG/PNG) | `image/png` grayscale 8-bit lossless |
+
+Sejak v1.2 respons `ground`/`screen` juga memuat `location {side, zone}`, `prob_nofind_threshold_used`, `record_id`, dan `retention_policy` (`stored` atau `zero_retention_purged`). Kontrak lengkap: `docs/api/openapi.json`.
 
 Contoh respons 200:
 
@@ -512,7 +543,7 @@ Format error seragam: `{"status": "error", "error_code": "...", "message": "<Bah
 | NFR-PERF-03 | Konkurensi | Concurrency Cloud Run dibatasi (mis. 4) dengan `torch.inference_mode()`; tanpa OOM pada 5 request simultan. |
 | NFR-SEC-01 | Transport | HTTPS end-to-end. |
 | NFR-SEC-02 | API | CORS hanya untuk domain web resmi + `localhost` saat dev; rate limit per `doctor_id`; validasi magic bytes; batas ukuran dicek sebelum decode. |
-| NFR-PRIV-01 | Zero-retention | 0 citra/kueri di disk, DB, log, atau Cloud Logging. |
+| NFR-PRIV-01 | Privasi (v1.2) | 0 citra/kueri di disk lokal, log, atau Cloud Logging; citra hanya di bucket privat sebagai PNG tanpa metadata, terhapus setelah `RETENTION_DAYS`. |
 | NFR-REL-01 | Ketersediaan demo | Liveness + startup probe; jalur T0 lokal siap sebagai cadangan. |
 | NFR-UX-01 | Usabilitas | Responsif ≥ 1024 px dan tablet; tema gelap/netral untuk citra monokrom; seluruh teks UI dalam Bahasa Indonesia; kontras WCAG AA. |
 | NFR-REPRO-01 | Reproduksibilitas | Seed tetap, split di-commit, `requirements.txt`/`pyproject` terkunci, dan satu perintah untuk evaluasi ulang dari checkpoint. |

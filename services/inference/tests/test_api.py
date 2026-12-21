@@ -60,6 +60,8 @@ def test_ground_accepts_png_jpeg_dicom(client, predictor, data, fmt):
     assert body["grounded_image_base64"] is None
     assert (body["preview_image_base64"] is not None) == (fmt == "dicom")
     assert body["warnings"] == []
+    assert body["location"] == {"side": "right", "zone": "lower"}
+    assert body["prob_nofind_threshold_used"] == 0.5
     assert body["retention_policy"] == "zero_retention_purged"
 
 
@@ -223,3 +225,57 @@ def test_cors_allows_web_origin_only(client):
         == "http://localhost:3000"
     )
     assert "access-control-allow-origin" not in preflight("https://evil.example").headers
+
+
+def test_screen_returns_all_classes_with_one_threshold(client, predictor):
+    resp = client.post("/api/v1/screen", files={"image": ("x.png", encode(cxr_like(), ".png"))})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert [f["query_class_id"] for f in body["findings"]] == list(range(14))
+    assert body["threshold_used"] == 0.5 and body["prob_nofind_threshold_used"] == 0.5
+    assert predictor.calls[-1]["conf_threshold"] == 0.5
+    assert [f["finding_detected"] for f in body["findings"]] == [k / 14 >= 0.5 for k in range(14)]
+    assert body["findings"][0]["location"] == {"side": "right", "zone": "lower"}
+    assert body["image_size"] == [500, 600] and body["retention_policy"] == "zero_retention_purged"
+
+
+def test_screen_custom_threshold_and_errors(client, predictor):
+    png = encode(cxr_like(), ".png")
+    body = client.post(
+        "/api/v1/screen", files={"image": ("x.png", png)}, data={"confidence_threshold": "0.9"}
+    ).json()
+    assert body["threshold_used"] == 0.9
+    assert sum(f["finding_detected"] for f in body["findings"]) == 1  # only 13/14
+    assert_error(
+        client.post("/api/v1/screen", files={"image": ("x.png", b"not an image" * 30)}),
+        415,
+        "UNSUPPORTED_MEDIA",
+    )
+
+
+def test_default_threshold_comes_from_calibrated_checkpoint(make_client, predictor):
+    predictor.calibrated_conf_threshold = 0.7
+    png = encode(cxr_like(), ".png")
+    with make_client() as c:
+        assert post(c, png).json()["threshold_used"] == 0.7
+        assert c.post("/api/v1/screen", files={"image": ("x.png", png)}).json()["threshold_used"] == 0.7
+    with make_client(default_threshold=0.4) as c:  # an explicit env value wins
+        assert post(c, png).json()["threshold_used"] == 0.4
+
+
+def test_preprocess_dicom_to_lossless_png(client, predictor):
+    dcm = dicom_bytes()
+    resp = client.post("/api/v1/preprocess", files={"image": ("x.dcm", dcm)})
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"] == "image/png"
+    png = cv2.imdecode(np.frombuffer(resp.content, np.uint8), cv2.IMREAD_UNCHANGED)
+    assert png.shape == (600, 500) and png.dtype == np.uint8
+    # Analysing the PNG gives the model exactly the pixels it got from the DICOM.
+    from app.upload import decode_upload
+
+    gray_dcm, _ = decode_upload(dcm, 10**7, 10**8)
+    gray_png, fmt = decode_upload(resp.content, 10**7, 10**8)
+    assert fmt == "png" and np.array_equal(gray_dcm, gray_png)
+    assert_error(
+        client.post("/api/v1/preprocess", files={"image": ("x.dcm", dcm[:400])}), 415, "UNSUPPORTED_MEDIA"
+    )

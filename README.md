@@ -30,7 +30,16 @@ cd services/inference; cp .env.example .env   # isi SUPABASE_URL + SUPABASE_SERV
 cd apps/web; cp .env.example .env.local; npm install; npm run dev
 ```
 
-Daftar akun di `/register` memakai STR sintetis dari [`supabase/seed.sql`](supabase/seed.sql), misalnya `9999000000000001` (`...0005` dipakai akun demo `demo@thoraxground.test` dari [`seed.demo.sql`](supabase/seed.demo.sql)).
+Daftar akun di `/register` memakai STR sintetis dari [`supabase/seed.sql`](supabase/seed.sql), misalnya `9999000000000001`. [`seed.demo.sql`](supabase/seed.demo.sql) membuat dua akun lokal (data fiktif, **hanya lokal**):
+
+| Role | Email | Password | Akses |
+|---|---|---|---|
+| Dokter | `demo@thoraxground.test` | `demo-thoraxground` | Workspace, riwayat miliknya |
+| Superadmin | `admin@thoraxground.test` | `admin-thoraxground` | + riwayat semua dokter, `/admin` (akun dokter & log aktivitas) |
+
+Database yang sudah berjalan cukup diperbarui dengan `npx supabase migration up` (tanpa menghapus data); `npx supabase db reset` menerapkan migrasi + kedua seed dari awal. Di proyek hosted, promosikan superadmin dengan [`supabase/snippets/promote_superadmin.sql`](supabase/snippets/promote_superadmin.sql).
+
+Fitur v1.2 (PRD §0a): skrining 14 temuan, deskripsi lokasi, draf analisis yang bisa diedit, laporan PDF, praproses DICOM → PNG, riwayat tersimpan (citra PNG + hasil, dihapus otomatis setelah 30 hari), log aktivitas, dan role.
 
 ## Tes
 

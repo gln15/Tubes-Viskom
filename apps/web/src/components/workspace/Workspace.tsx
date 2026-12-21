@@ -1,15 +1,26 @@
 "use client";
 
-import { Loader2, RotateCw, Send, TriangleAlert } from "lucide-react";
+import { ListChecks, Loader2, RotateCw, Send, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ApiClientError, ERROR_MESSAGES, groundImage } from "@/lib/api/client";
-import { CHIPS, PROMPT_MAX } from "@/lib/constants";
-import { downloadResultPng } from "@/lib/overlay";
+import { flushSync } from "react-dom";
+import { buildAnalysis, fromGround, fromScreen, type Rule } from "@/lib/analysis";
+import {
+  ApiClientError,
+  ERROR_MESSAGES,
+  type GroundResult,
+  groundImage,
+  preprocessImage,
+  type ScreenResult,
+  screenImage,
+} from "@/lib/api/client";
+import { CHIPS, MAX_UPLOAD_BYTES, PROMPT_MAX } from "@/lib/constants";
+import { downloadResultPng, renderExport } from "@/lib/overlay";
 import { createBrowserSupabase } from "@/lib/supabase/client";
 import { isDicomFile, validatePrompt } from "@/lib/validation";
-import { canSubmit, initialState, workspaceReducer } from "@/lib/workspace-state";
+import { canScreen, canSubmit, initialState, workspaceReducer } from "@/lib/workspace-state";
 import { DisclaimerModal } from "./DisclaimerModal";
+import { PrintReport } from "./PrintReport";
 import { ResultDetails } from "./ResultDetails";
 import { ResultPanels } from "./ResultPanels";
 import { UploadDropzone } from "./UploadDropzone";
@@ -33,7 +44,7 @@ export function Workspace() {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const urlRef = useRef<string | null>(null);
 
-  // Zero-retention in the browser too: drop the object URL and cancel requests when leaving.
+  // Drop the object URL and cancel requests when leaving; the history lives on the server only.
   useEffect(
     () => () => {
       abortRef.current?.abort();
@@ -42,11 +53,41 @@ export function Workspace() {
     [],
   );
 
-  const setFile = (file: File) => {
+  const auth = {
+    getToken: async () => (await supabase.auth.getSession()).data.session?.access_token ?? null,
+    refreshToken: async () => (await supabase.auth.refreshSession()).data.session?.access_token ?? null,
+  };
+
+  const fail = (err: unknown, seq: number) => {
+    const e = err instanceof ApiClientError ? err : new ApiClientError("NETWORK", 0);
+    if (e.code === "ABORTED") return;
+    if (e.code === "UNAUTHORIZED") {
+      router.push("/login?next=/workspace");
+      return;
+    }
+    dispatch({ type: "failure", seq, error: { code: e.code, message: ERROR_MESSAGES[e.code] } });
+  };
+
+  const setFile = async (file: File) => {
     abortRef.current?.abort();
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-    urlRef.current = isDicomFile(file) ? null : URL.createObjectURL(file);
-    dispatch({ type: "setFile", file, previewUrl: urlRef.current });
+    const dicom = isDicomFile(file);
+    urlRef.current = dicom ? null : URL.createObjectURL(file);
+    const seq = state.requestSeq + 1; // the reducer's "setFile" increments it the same way
+    dispatch({ type: "setFile", file, previewUrl: urlRef.current, preparing: dicom });
+    if (!dicom || !state.disclaimerAccepted) return;
+    // Convert the DICOM once: instant preview, and every later analysis uploads the smaller PNG.
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      const png = await preprocessImage({ file, signal: ctrl.signal, ...auth });
+      urlRef.current = URL.createObjectURL(png);
+      const asPng = new File([png], file.name.replace(/\.(dcm|dicom)$/i, ".png"), { type: "image/png" });
+      // shortcut: a PNG above the upload limit keeps the DICOM for analysis; only the preview uses the PNG.
+      dispatch({ type: "prepared", seq, file: asPng.size <= MAX_UPLOAD_BYTES ? asPng : file, previewUrl: urlRef.current });
+    } catch (err) {
+      fail(err, seq);
+    }
   };
 
   const reset = () => {
@@ -57,57 +98,121 @@ export function Workspace() {
     dispatch({ type: "reset" });
   };
 
-  const submit = async () => {
-    if (!canSubmit(state) || !state.file) return;
+  const [lastKind, setLastKind] = useState<"ground" | "screen">("ground");
+  const submit = async (kind: "ground" | "screen" = "ground") => {
+    if (!(kind === "screen" ? canScreen(state) : canSubmit(state)) || !state.file) return;
+    setLastKind(kind);
     const seq = state.requestSeq + 1; // the reducer's "submit" increments it the same way
-    dispatch({ type: "submit" });
+    dispatch({ type: "submit", kind });
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
-      const result = await groundImage({
-        file: state.file,
-        prompt: state.prompt,
-        signal: ctrl.signal,
-        getToken: async () => (await supabase.auth.getSession()).data.session?.access_token ?? null,
-        refreshToken: async () => (await supabase.auth.refreshSession()).data.session?.access_token ?? null,
-      });
-      dispatch({ type: "success", seq, result });
+      const args = { file: state.file, signal: ctrl.signal, ...auth };
+      if (kind === "screen") dispatch({ type: "screened", seq, screen: await screenImage(args) });
+      else dispatch({ type: "success", seq, result: await groundImage({ ...args, prompt: state.prompt }) });
     } catch (err) {
-      const e = err instanceof ApiClientError ? err : new ApiClientError("NETWORK", 0);
-      if (e.code === "ABORTED") return;
-      if (e.code === "UNAUTHORIZED") {
-        router.push("/login?next=/workspace");
-        return;
-      }
-      dispatch({ type: "failure", seq, error: { code: e.code, message: ERROR_MESSAGES[e.code] } });
+      fail(err, seq);
     }
   };
 
   const onImage = useCallback((img: HTMLImageElement | null) => {
     imgRef.current = img;
   }, []);
-  const overlay = useMemo(
-    () => ({ threshold: state.threshold, showAttention: state.showAttention }),
-    [state.threshold, state.showAttention],
+  const analysed: GroundResult | ScreenResult | null = state.result ?? state.screen;
+  const findings = useMemo(
+    () => (state.result ? fromGround(state.result) : state.screen ? fromScreen(state.screen) : null),
+    [state.result, state.screen],
   );
+  const nofind = analysed?.prob_nofind_threshold_used ?? 0.5;
+  const rule: Rule = useMemo(() => ({ threshold: state.threshold, nofind }), [state.threshold, nofind]);
+  const overlay = useMemo(
+    () => ({ rule, showAttention: state.showAttention, selected: state.selected }),
+    [rule, state.showAttention, state.selected],
+  );
+  const generated = useMemo(() => {
+    if (!findings) return "";
+    return state.result
+      ? buildAnalysis({ kind: "ground", findings, rule, prompt: state.result.prompt_original_id, promptEn: state.result.prompt_translated_en })
+      : buildAnalysis({ kind: "screen", findings, rule });
+  }, [findings, rule, state.result]);
+  const analysisText = state.analysisEdit ?? generated;
+  const modelInfo = analysed ? `${analysed.model_version} · ${analysed.inference_time_ms} ms` : "";
+  const reportTitle = state.result
+    ? `Kueri: "${state.result.prompt_original_id}"`
+    : `Skrining ${findings?.length ?? 0} kelas temuan`;
+
+  // The report image lives only while the print dialog is open.
+  const [reportUrl, setReportUrl] = useState<string | null>(null);
+  const printReport = () => {
+    if (!imgRef.current || !findings) return;
+    const url = renderExport(imgRef.current, findings, overlay, 1600).toDataURL("image/png");
+    flushSync(() => setReportUrl(url));
+    window.print(); // blocks until the dialog closes
+    setReportUrl(null);
+  };
+
+  // The doctor's analysis text goes into the history record the API created for this result.
+  const recordId = analysed?.record_id ?? null;
+  const [notes, setNotes] = useState<{ recordId: string | null; saved: string | null; error: boolean }>({
+    recordId: null,
+    saved: null,
+    error: false,
+  });
+  const saveNotes = async () => {
+    if (!recordId) return;
+    const { data, error } = await supabase
+      .from("analysis_records")
+      .update({ notes: analysisText })
+      .eq("record_id", recordId)
+      .select("record_id");
+    // No row yet: the API stores the record in the background, so a click right away can miss it.
+    const failed = Boolean(error) || !data?.length;
+    setNotes({ recordId, saved: failed ? null : analysisText, error: failed });
+  };
 
   const promptError = promptTouched ? validatePrompt(state.prompt) : null;
   const submitting = state.phase === "submitting";
+  const preparing = state.phase === "preparing";
 
   return (
     <>
       {!state.disclaimerAccepted && <DisclaimerModal onAccept={() => dispatch({ type: "acceptDisclaimer" })} />}
 
-      <div className="grid flex-1 gap-6 p-4 sm:p-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+      {reportUrl && findings && (
+        <PrintReport
+          imageUrl={reportUrl}
+          findings={findings}
+          rule={rule}
+          title={reportTitle}
+          analysisText={analysisText}
+          modelInfo={modelInfo}
+        />
+      )}
+
+      <div className="grid flex-1 gap-6 p-4 sm:p-6 lg:grid-cols-[22rem_minmax(0,1fr)] print:hidden">
         <aside className="space-y-6">
           <section>
             <StepTitle n={1}>Unggah</StepTitle>
-            <UploadDropzone fileName={state.file?.name ?? null} onFile={setFile} />
+            <UploadDropzone fileName={state.file?.name ?? null} onFile={(f) => void setFile(f)} />
           </section>
 
           <section>
-            <StepTitle n={2}>Tanya</StepTitle>
+            <StepTitle n={2}>Analisis</StepTitle>
+            <button
+              type="button"
+              disabled={!canScreen(state)}
+              onClick={() => void submit("screen")}
+              className="mb-1 inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary font-semibold text-on-primary transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting && lastKind === "screen" ? (
+                <Loader2 aria-hidden className="size-4 animate-spin" />
+              ) : (
+                <ListChecks aria-hidden className="size-4" />
+              )}
+              Skrining semua temuan
+            </button>
+            <p className="mb-4 text-xs text-muted">Mencari 14 kelas temuan sekaligus. Atau tanyakan temuan tertentu:</p>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -158,10 +263,14 @@ export function Workspace() {
               <button
                 type="submit"
                 disabled={!canSubmit(state)}
-                className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary font-semibold text-on-primary transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-primary font-semibold text-primary transition-colors hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Send aria-hidden className="size-4" />}
-                {submitting ? "Menganalisis…" : "Analisis"}
+                {submitting && lastKind === "ground" ? (
+                  <Loader2 aria-hidden className="size-4 animate-spin" />
+                ) : (
+                  <Send aria-hidden className="size-4" />
+                )}
+                Analisis
               </button>
               {!state.file && <p className="text-xs text-muted">Unggah citra terlebih dahulu.</p>}
             </form>
@@ -176,7 +285,7 @@ export function Workspace() {
               {RETRYABLE.has(state.error.code) && (
                 <button
                   type="button"
-                  onClick={() => void submit()}
+                  onClick={() => void submit(lastKind)}
                   className="mt-2 inline-flex min-h-9 cursor-pointer pointer-coarse:min-h-11 items-center gap-1.5 rounded-md border border-danger/50 px-3 font-medium hover:bg-danger/10"
                 >
                   <RotateCw aria-hidden className="size-4" /> Coba lagi
@@ -185,14 +294,26 @@ export function Workspace() {
             </div>
           )}
 
-          {state.result && (
+          {findings && (
             <ResultDetails
               result={state.result}
-              threshold={state.threshold}
+              findings={findings}
+              rule={rule}
               showAttention={state.showAttention}
+              selected={state.selected}
+              analysisText={analysisText}
+              modelInfo={modelInfo}
               onThreshold={(value) => dispatch({ type: "setThreshold", value })}
               onToggleAttention={() => dispatch({ type: "toggleAttention" })}
-              onDownload={() => imgRef.current && state.result && downloadResultPng(imgRef.current, state.result, overlay)}
+              onSelect={(index) => dispatch({ type: "select", index })}
+              onAnalysisChange={(text) => dispatch({ type: "setAnalysis", text })}
+              onAnalysisRegenerate={() => dispatch({ type: "setAnalysis", text: null })}
+              onDownload={() => imgRef.current && downloadResultPng(imgRef.current, findings, overlay)}
+              onReport={printReport}
+              onSaveNotes={recordId ? () => void saveNotes() : undefined}
+              notesStatus={
+                notes.recordId !== recordId ? "idle" : notes.error ? "error" : notes.saved === analysisText ? "saved" : "idle"
+              }
               onReset={reset}
             />
           )}
@@ -201,7 +322,8 @@ export function Workspace() {
         <ResultPanels
           hasFile={state.file !== null}
           previewUrl={state.previewUrl}
-          result={state.result}
+          findings={findings}
+          preparing={preparing}
           submitting={submitting}
           overlay={overlay}
           onImage={onImage}

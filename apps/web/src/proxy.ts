@@ -27,8 +27,9 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
 
-  if (!user && path.startsWith("/workspace")) {
-    return NextResponse.redirect(new URL("/login?next=/workspace", request.url));
+  const guarded = ["/workspace", "/riwayat", "/admin"].find((p) => path.startsWith(p));
+  if (!user && guarded) {
+    return NextResponse.redirect(new URL(`/login?next=${guarded}`, request.url));
   }
   if (user && (path === "/login" || path === "/register")) {
     return NextResponse.redirect(new URL("/workspace", request.url));

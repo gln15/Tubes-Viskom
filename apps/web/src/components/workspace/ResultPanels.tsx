@@ -2,7 +2,7 @@
 
 import { Loader2, ScanSearch } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { GroundResult } from "@/lib/api/client";
+import type { Finding } from "@/lib/analysis";
 import { drawOverlay, formatPct, isFindingShown, type OverlayOptions } from "@/lib/overlay";
 
 const DISPLAY_MAX_SIDE = 2048; // enough for a sharp on-screen canvas without huge memory on tablets
@@ -31,14 +31,16 @@ function Placeholder({ text, busy = false }: { text: string; busy?: boolean }) {
 export function ResultPanels({
   hasFile = false,
   previewUrl,
-  result,
+  findings,
+  preparing = false,
   submitting,
   overlay,
   onImage,
 }: {
   hasFile?: boolean;
   previewUrl: string | null;
-  result: GroundResult | null;
+  findings: Finding[] | null;
+  preparing?: boolean;
   submitting: boolean;
   overlay: OverlayOptions;
   onImage: (img: HTMLImageElement | null) => void;
@@ -68,40 +70,44 @@ export function ResultPanels({
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || !img || !result) return;
+    if (!canvas || !ctx || !img || !findings) return;
     const s = Math.min(1, DISPLAY_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
     canvas.width = Math.round(img.naturalWidth * s);
     canvas.height = Math.round(img.naturalHeight * s);
-    drawOverlay(ctx, img, canvas.width, canvas.height, result, overlay);
-  }, [img, result, overlay]);
+    drawOverlay(ctx, img, canvas.width, canvas.height, findings, overlay);
+  }, [img, findings, overlay]);
 
-  const label = result
-    ? `Hasil grounding: ${isFindingShown(result, overlay.threshold) ? `${result.class_name}, keyakinan ${formatPct(result.confidence_score)}` : "tidak ditemukan temuan signifikan"}`
+  const shown = findings?.filter((f) => isFindingShown(f, overlay.rule)) ?? [];
+  const label = findings
+    ? `Hasil lokalisasi: ${shown.length ? shown.map((f) => `${f.label} ${formatPct(f.confidence_score)}`).join("; ") : "tidak ditemukan temuan signifikan"}`
     : undefined;
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-4 self-start md:grid-cols-2 lg:sticky lg:top-20">
       <Panel title="Citra asli" dark={!!previewUrl}>
         {previewUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- local object URL or in-memory data URL
           <img src={previewUrl} alt="Rontgen dada yang diunggah" className="h-auto max-h-[70vh] w-auto max-w-full" />
         ) : (
           <Placeholder
+            busy={preparing}
             text={
-              hasFile
-                ? "File DICOM siap dianalisis. Pratinjau citra akan tampil setelah analisis."
-                : "Belum ada citra. Unggah CXR di langkah 1."
+              preparing
+                ? "Mengonversi DICOM ke PNG…"
+                : hasFile
+                  ? "File DICOM siap dianalisis. Pratinjau citra akan tampil setelah analisis."
+                  : "Belum ada citra. Unggah CXR di langkah 1."
             }
           />
         )}
       </Panel>
-      <Panel title="Hasil lokalisasi" dark={!!result}>
-        {result ? (
+      <Panel title="Hasil lokalisasi" dark={!!findings}>
+        {findings ? (
           <canvas ref={canvasRef} role="img" aria-label={label} className="h-auto max-h-[70vh] w-auto max-w-full" />
         ) : (
           <Placeholder busy={submitting} text={submitting ? "Menganalisis citra…" : "Hasil akan tampil di sini setelah analisis."} />
         )}
-        {submitting && result && (
+        {submitting && findings && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/60" aria-hidden>
             <Loader2 className="size-8 animate-spin text-primary" />
           </div>
